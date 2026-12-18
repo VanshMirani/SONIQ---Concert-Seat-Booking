@@ -1,0 +1,121 @@
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  pointer-events: none;
+  background: #020205;
+  isolation: isolate;
+  overflow: hidden;
+  animation: intro-exit 0.32s ease-in 1.47s both;
+}
+.splash button {
+  position: absolute;
+  top: 24px;
+  right: 5%;
+  font-size: 14px;
+  padding: 12px;
+  color: #e6dffd;
+  pointer-events: auto;
+}
+.lights {
+  position: absolute;
+  inset: -22%;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at center, #160d33 2%, transparent 60%),
+    conic-gradient(from 144deg at 70% 0%, transparent, #22d3ee35, transparent 20%),
+    conic-gradient(from 123deg at 28% 0%, transparent, #8b5cf68c, transparent 19%);
+  animation: illuminate 0.84s 0.1s ease-out both;
+  filter: blur(28px);
+}
+.intro-wave {
+  width: clamp(132px, 28vw, 380px);
+  height: 54px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  animation: illuminate 0.32s both;
+}
+.intro-wave i {
+  width: 4px;
+  border-radius: 4px;
+  background: #22d3ee;
+  animation: bar 0.38s infinite ease-in-out alternate;
+}
+.intro-wave i:nth-child(n + 8) {
+  background: #6791fc;
+}
+.intro-wave i:nth-child(n + 15) {
+  background: #996cff;
+}
+.intro-wave i:nth-child(n + 22) {
+  background: #bd6cff;
+}
+.intro-logo {
+  font-size: clamp(62px, 11vw, 125px);
+  font-weight: 900;
+  letter-spacing: -0.07em;
+  line-height: 1.1;
+  position: relative;
+  text-shadow:
+    0 2px #9b7fea,
+    0 4px #6d43b0,
+    0 7px #301c62,
+    0 18px 38px #6e27fa80;
+  animation: title-rise 0.52s 0.29s both;
+}
+.intro-logo::after {
+  position: absolute;
+  inset: 0;
+  content: 'SONIQ';
+  background: linear-gradient(115deg, transparent 36%, #5be2ff 49%, #fff 51%, transparent 64%) -100% 0/300%
+    100%;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  animation: sweep 0.85s 0.55s both;
+}
+.splash p {
+  color: #d8d6ea;
+  font-size: clamp(14px, 2vw, 21px);
+  animation: illuminate 0.44s 0.71s both;
+  margin-top: 20px;
+}
+@keyframes intro-exit {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes illuminate {
+  from {
+    opacity: 0;
+    transform: scale(0.68);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes title-rise {
+  from {
+    opacity: 0;
+    transform: perspective(550px) translateZ(-195px) rotateX(48deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(550px) translateZ(0) rotateX(0);
+  }
+}
+@keyframes sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+data/
+*.sqlite*
+*.db
+*.db-*
+.vite/
+playwright-report/
+test-results/
