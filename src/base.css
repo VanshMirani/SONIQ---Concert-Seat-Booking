@@ -118,8 +118,11 @@ svg {
   background: #7243ec;
   color: white;
 }
+#root:has(> main > .hero) {
+  --content-width: 1800px;
+}
 .container {
-  width: min(88%, 1280px);
+  width: min(88%, var(--content-width, 1280px));
   margin-inline: auto;
 }
 .inner-page {
