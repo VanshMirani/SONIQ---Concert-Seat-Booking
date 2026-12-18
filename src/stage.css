@@ -168,3 +168,38 @@
     transition: none;
   }
 }
+
+/* The preview is framed against the seat modal, independent of the hero. */
+.live-stage.seat-perspective,
+.live-stage.seat-perspective .stage-fallback {
+  --cx: 50%;
+  --cy: 44%;
+  container-type: inline-size;
+}
+.live-stage.seat-perspective canvas {
+  mask-image: none;
+}
+.live-stage.seat-perspective::after {
+  background: linear-gradient(to top, #04031288, transparent 14%);
+}
+.live-stage.seat-perspective .stage-rig {
+  width: 51%;
+  transform: translate(-50%, -50%) perspective(96cqw) scale(var(--stage-size)) rotateY(var(--stage-yaw))
+    rotateX(var(--stage-pitch));
+  border-block-width: clamp(4px, 1.3cqw, 9px);
+}
+.live-stage.seat-perspective .stage-crowd {
+  position: absolute;
+  bottom: 0;
+  left: -10%;
+  width: 120%;
+  height: var(--crowd-height);
+  transform: translateX(var(--crowd-shift));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-stage.seat-perspective :is(.stage-rig, .stage-crowd) {
+    transition:
+      transform 0.48s ease,
+      height 0.48s ease;
+  }
+}

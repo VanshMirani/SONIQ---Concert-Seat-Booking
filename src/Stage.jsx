@@ -1,29 +1,54 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import './stage.css'
 
-export default function Stage() {
+export default function Stage({ seat }) {
   const root = useRef(null)
+  const view = useRef({ target: new THREE.Vector3(), refresh: null })
+  const preview = Boolean(seat)
+  const row = preview ? seat.row.charCodeAt(0) - 65 : 0
+  const side = preview ? (seat.number - 6.5) / 5.5 : 0
+  // The seat snapshot changes on every poll. Only move when its coordinates change.
+  useEffect(() => {
+    view.current.target.set(side * 8.5, 2.35 + row * 0.42, 18.5 + row * 1.65)
+    view.current.refresh?.()
+  }, [row, side])
+
   useEffect(() => {
     const canvas = document.createElement('canvas')
-    const context =
-      window.WebGL2RenderingContext &&
-      canvas.getContext('webgl2', {
+    let context
+    try {
+      if (!window.WebGL2RenderingContext) return
+      context = canvas.getContext('webgl2', {
         antialias: true,
         alpha: false,
         powerPreference: 'low-power',
       })
-    if (!context) return
-    try {
-      return mountStage(root.current, canvas, context)
+      if (!context) return
+      return mountStage(root.current, canvas, context, preview ? view.current : null)
     } catch {
       // The CSS stage stays visible if the graphics driver rejects initialization.
       canvas.remove()
-      context.getExtension('WEBGL_lose_context')?.loseContext()
+      context?.getExtension('WEBGL_lose_context')?.loseContext()
     }
-  }, [])
+  }, [preview])
   return (
-    <div className="live-stage" ref={root} aria-hidden="true">
+    <div
+      className={'live-stage' + (preview ? ' seat-perspective' : '')}
+      style={
+        preview
+          ? {
+              '--stage-yaw': -side * 24 + 'deg',
+              '--stage-pitch': 5 - row * 1.45 + 'deg',
+              '--stage-size': 1 - row * 0.041,
+              '--crowd-height': 24 + row * 1.4 + '%',
+              '--crowd-shift': -side * 6 + '%',
+            }
+          : undefined
+      }
+      ref={root}
+      aria-hidden="true"
+    >
       <div className="stage-fallback">
         <div className="stage-rig">
           <div className="stage-orbit" />
@@ -36,12 +61,36 @@ export default function Stage() {
             ))}
           </div>
         </div>
+        {preview && <FallbackCrowd />}
       </div>
     </div>
   )
 }
 
-function mountStage(root, canvas, context) {
+const FallbackCrowd = memo(function FallbackCrowd() {
+  return (
+    <svg className="stage-crowd" viewBox="0 0 800 120" preserveAspectRatio="none">
+      {[0, 1, 2].map((layer) => (
+        <g
+          key={layer}
+          fill={['#311850', '#180e32', '#070619'][layer]}
+          transform={`translate(${layer * 5} ${layer * 20})`}
+        >
+          {Array.from({ length: 57 }, (_, i) => (
+            <g key={i} transform={`translate(${i * 15 - 20} ${40 + Math.sin(i * 4 + layer) * 7})`}>
+              <circle r="7" />
+              <path d="M-11 85V14Q-11 5 0 5T11 14V85Z" />
+              {(i + layer) % 4 === 0 && <path d="M5 20L15 -24H20L12 20Z" />}
+              {(i + layer) % 8 === 0 && <rect x="14" y="-29" width="6" height="9" rx="1" fill="#cea6ff" />}
+            </g>
+          ))}
+        </g>
+      ))}
+    </svg>
+  )
+})
+
+function mountStage(root, canvas, context, view) {
   const renderer = new THREE.WebGLRenderer({ canvas, context })
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100)
@@ -53,8 +102,16 @@ function mountStage(root, canvas, context) {
   buildRig(scene)
   addScreens(scene, time)
   const animateLights = lighting(scene, time, noise)
-  audience(scene, 5.2, 43)
-  audience(scene, 9.4, 32)
+  const crowd = []
+  const eye = view?.target.clone()
+  if (view) {
+    for (let i = 0; i < 5; i++) {
+      crowd.push(audience(scene, 5 + i * 3, 38, ['#412169', '#301953', '#201142', '#130b2b', '#070616'][i]))
+    }
+  } else {
+    audience(scene, 5.2, 43)
+    audience(scene, 9.4, 32)
+  }
   root.append(canvas)
 
   let frame,
@@ -65,12 +122,28 @@ function mountStage(root, canvas, context) {
     if (!visible || lost) return
     if (!reduced.matches) frame = requestAnimationFrame(render)
     if (last !== undefined && stamp - last < 32) return
-    if (last !== undefined) time.value += Math.min(0.1, (stamp - last) / 1000)
+    const elapsed = last === undefined ? 0 : Math.min(0.1, (stamp - last) / 1000)
+    time.value += elapsed
     last = stamp
     const t = time.value
-    offset.lerp(pointer, 0.095)
-    camera.position.set(1.6 + offset.x * 1.5 + Math.sin(t * 0.26) * 0.85, 3.25 + offset.y * 0.64, 22)
-    camera.lookAt(0, 3.85, 0)
+    if (view) {
+      eye.lerp(view.target, reduced.matches ? 1 : 1 - Math.exp(-elapsed * 9))
+      const { x, y, z } = eye
+      const sway = reduced.matches ? 0 : t
+      camera.position.set(x + 0.22 * Math.sin(sway * 0.42), y + 0.065 * Math.sin(sway * 0.68), z)
+      camera.lookAt(x * 0.14, 3.4, 0)
+      // Keep several ranks of fans between the stage and each eye point.
+      // The rake increases toward the rear rows, exposing more of the crowd.
+      crowd.forEach((layer, i) => {
+        const fraction = i / (crowd.length - 1)
+        layer.position.z = 5 + fraction * (z - 10.5)
+        layer.position.y = 0.12 + fraction * (y - 2.2) * 0.63
+      })
+    } else {
+      offset.lerp(pointer, 0.095)
+      camera.position.set(1.6 + offset.x * 1.5 + Math.sin(t * 0.26) * 0.85, 3.25 + offset.y * 0.64, 22)
+      camera.lookAt(0, 3.85, 0)
+    }
     dust.rotation.z = t * 0.014
     dust.position.y = Math.sin(t * 0.5) * 0.34
     animateLights(t)
@@ -88,7 +161,7 @@ function mountStage(root, canvas, context) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2100000 / (w * h))))
     renderer.setSize(w, h, false)
     // Move the vanishing point independently of the camera's gentle orbit.
-    const worldWidth = Math.max(12.5 / (1 - cx), (15 * w) / h)
+    const worldWidth = view ? Math.max(34, (15 * w) / h) : Math.max(12.5 / (1 - cx), (15 * w) / h)
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan((worldWidth * h) / w / 44))
     camera.setViewOffset(w, h, (0.5 - cx) * w, (0.5 - cy) * h, w, h)
     last = undefined
@@ -110,12 +183,17 @@ function mountStage(root, canvas, context) {
   observer.observe(root)
   viewport.observe(root)
   reduced.addEventListener('change', resize)
-  window.addEventListener('pointermove', move)
+  if (view)
+    view.refresh = () => {
+      if (reduced.matches) resize()
+    }
+  else window.addEventListener('pointermove', move)
   canvas.addEventListener('webglcontextlost', contextLost)
   resize()
 
   return () => {
     observer.disconnect()
+    if (view) view.refresh = null
     viewport.disconnect()
     reduced.removeEventListener('change', resize)
     window.removeEventListener('pointermove', move)
@@ -368,9 +446,9 @@ function lighting(scene, time, noise) {
   }
 }
 
-// The crowd consists of two silhouette layers at different depths. Paint each
-// texture once, including phone lights, then let the camera provide parallax.
-function audience(scene, z, width) {
+// Paint each audience layer once, including phone lights, then let the
+// camera provide parallax.
+function audience(scene, z, width, color) {
   const strip = document.createElement('canvas')
   strip.width = 2048
   strip.height = 256
@@ -382,7 +460,7 @@ function audience(scene, z, width) {
   }
   for (let x = -5; x <= 2050; x += 8 + Math.random() * 8) {
     const y = 88 + Math.random() * 24
-    ctx.fillStyle = ctx.strokeStyle = z < 8 ? '#190f35' : '#070616'
+    ctx.fillStyle = ctx.strokeStyle = color || (z < 8 ? '#190f35' : '#070616')
     dot(x, y, 8)
     dot(x, y + 24, 21)
     ctx.fillRect(x - 10, y + 18, 22, 150)
@@ -413,6 +491,7 @@ function audience(scene, z, width) {
   )
   layer.position.set(0, -0.5, z)
   scene.add(layer)
+  return layer
 }
 
 function haze(scene, time) {

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, eventDate, eventTime, Loading, money, useSession } from './shared.jsx'
+import SeatPreview from './SeatPreview.jsx'
 import './seats.css'
 
 const seatStates = {
@@ -297,6 +298,7 @@ function Summary({ concert, chosen, subtotal, fee, busy, remove, submit, close }
             </motion.div>
           ))}
         </AnimatePresence>
+        {chosen.length > 0 && <SeatPreview seats={chosen} concert={concert} disabled={busy} />}
       </div>
       <div className="sm-line sm-charge">
         <span>Subtotal</span>
