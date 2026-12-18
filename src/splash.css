@@ -13,38 +13,92 @@
 }
 .splash button {
   position: absolute;
-  top: 24px;
-  right: 5%;
-  font-size: 14px;
-  padding: 12px;
-  color: #e6dffd;
+  top: max(18px, env(safe-area-inset-top));
+  right: clamp(16px, 3vw, 60px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  padding: 11px 15px;
+  color: #f1edff;
+  background: #100d2180;
+  border: 1px solid #d6c8ff40;
+  border-radius: 100px;
   pointer-events: auto;
 }
-.lights {
+.splash button:hover {
+  border-color: #b6a2ff;
+}
+.intro-lights {
   position: absolute;
-  inset: -22%;
+  inset: -6%;
   z-index: -1;
   background:
-    radial-gradient(ellipse at center, #160d33 2%, transparent 60%),
-    conic-gradient(from 144deg at 70% 0%, transparent, #22d3ee35, transparent 20%),
-    conic-gradient(from 123deg at 28% 0%, transparent, #8b5cf68c, transparent 19%);
-  animation: illuminate 0.84s 0.1s ease-out both;
-  filter: blur(28px);
+    radial-gradient(ellipse at 50% 56%, #0d0820 3%, transparent 57%),
+    radial-gradient(ellipse 48% 19% at 50% 82%, #6632df50, transparent),
+    conic-gradient(from 141deg at 18% 0%, transparent, #22d3ee4f 9deg, transparent 24deg),
+    conic-gradient(from 191deg at 82% 0%, transparent, #9857ff8c 17deg, transparent 32deg),
+    conic-gradient(from 113deg at 7% 0%, transparent, #9965ff54 8deg, transparent 20deg),
+    conic-gradient(from 210deg at 93% 0%, transparent, #f341ad40 14deg, transparent 27deg),
+    radial-gradient(ellipse at 50% 39%, #1c123d 2%, transparent 72%);
+  mask-image: linear-gradient(black 36%, transparent 95%);
+  animation: intro-spotlights 1.75s 0.08s ease-out both;
+}
+.intro-ribbon {
+  position: absolute;
+  top: 65%;
+  width: 108%;
+  height: 25%;
+  fill: none;
+  stroke-width: 1;
+  filter: drop-shadow(0 0 9px #914aff);
+  animation: intro-ribbon 1.36s 0.13s cubic-bezier(0.16, 0.73, 0.1, 1) both;
+}
+@keyframes intro-spotlights {
+  0% {
+    opacity: 0;
+    transform: scaleX(1.4);
+  }
+  52% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(0.9);
+  }
+}
+@keyframes intro-ribbon {
+  from {
+    opacity: 0;
+    transform: scaleY(0.1) translateX(-4%);
+  }
+  to {
+    opacity: 0.62;
+    transform: scaleY(1) translateX(3%);
+  }
 }
 .intro-wave {
-  width: clamp(132px, 28vw, 380px);
-  height: 54px;
+  width: clamp(162px, 35vw, 380px);
+  height: clamp(42px, 6vw, 62px);
   display: flex;
-  gap: 4px;
+  gap: clamp(3px, 0.35vw, 4px);
   align-items: center;
   justify-content: center;
   animation: illuminate 0.32s both;
+  filter: drop-shadow(0 0 9px #5570ff9e);
 }
 .intro-wave i {
-  width: 4px;
+  width: 5px;
   border-radius: 4px;
   background: #22d3ee;
-  animation: bar 0.38s infinite ease-in-out alternate;
+  animation: intro-beat 0.38s infinite ease-in-out alternate;
+}
+@keyframes intro-beat {
+  from {
+    transform: scaleY(0.24);
+  }
+  to {
+    transform: scaleY(1.08);
+  }
 }
 .intro-wave i:nth-child(n + 8) {
   background: #6791fc;
@@ -53,20 +107,21 @@
   background: #996cff;
 }
 .intro-wave i:nth-child(n + 22) {
-  background: #bd6cff;
+  background: #ea62ce;
 }
 .intro-logo {
-  font-size: clamp(62px, 11vw, 125px);
+  font-size: clamp(66px, min(22vw, 19vh), 142px);
   font-weight: 900;
-  letter-spacing: -0.07em;
+  letter-spacing: -0.055em;
   line-height: 1.1;
   position: relative;
   text-shadow:
-    0 2px #9b7fea,
-    0 4px #6d43b0,
-    0 7px #301c62,
-    0 18px 38px #6e27fa80;
-  animation: title-rise 0.52s 0.29s both;
+    0 0.013em #d8c5ff,
+    0 0.027em #9b7fea,
+    0 0.043em #6044ae,
+    0 0.055em #312061,
+    0 0.14em 0.36em #6e27fa85;
+  animation: title-rise 0.52s 0.24s cubic-bezier(0.17, 0.85, 0.21, 1) both;
 }
 .intro-logo::after {
   position: absolute;
@@ -80,10 +135,34 @@
   animation: sweep 0.85s 0.55s both;
 }
 .splash p {
-  color: #d8d6ea;
-  font-size: clamp(14px, 2vw, 21px);
-  animation: illuminate 0.44s 0.71s both;
-  margin-top: 20px;
+  color: #e6e1ff;
+  font: 500 clamp(15px, 2.1vw, 23px)/1.4 var(--heading);
+  letter-spacing: 0.015em;
+  animation: intro-tagline 0.35s 0.55s both;
+  margin-top: clamp(14px, 2.5vh, 24px);
+}
+@keyframes intro-tagline {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (max-height: 520px) {
+  .intro-ribbon {
+    top: 78%;
+  }
+  .intro-wave {
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    display: none;
+  }
 }
 @keyframes intro-exit {
   to {

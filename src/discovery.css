@@ -312,25 +312,49 @@ footer {
   gap: 23px;
   margin-top: 25px;
 }
+@media (min-width: 1161px) {
+  .discovery.inner-page .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .discovery.inner-page .card-art {
+    aspect-ratio: 1.86;
+  }
+}
 .concert-card {
   position: relative;
-  background: #101019;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(158deg, #1b192b, #101019 75%);
   border: 1px solid var(--line);
+  box-shadow:
+    0 8px 25px #0003,
+    inset 0 1px #fff1;
   border-radius: 19px;
   overflow: hidden;
   transition:
     border-color 0.22s,
     box-shadow 0.22s;
 }
-.concert-card:hover {
-  border-color: #a386ee60;
-  box-shadow: 0 12px 40px #0005;
+.concert-card:is(:hover, :focus-within) {
+  border-color: #b393ff85;
+  box-shadow:
+    0 18px 36px -9px #000a,
+    0 8px 30px #8b5cf618,
+    inset 0 1px #fff2;
 }
 .card-art {
+  flex-shrink: 0;
   aspect-ratio: 1.5;
   position: relative;
   overflow: hidden;
   background: var(--surface);
+}
+.card-art::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 62%, #09091296);
 }
 .card-art img {
   width: 100%;
@@ -370,6 +394,8 @@ footer {
 }
 .card-art span {
   top: auto;
+  z-index: 1;
+  pointer-events: none;
   bottom: 12px;
   border-radius: 8px;
   padding: 4px 9px;
@@ -379,10 +405,21 @@ footer {
 .save {
   left: auto;
   right: 14px;
-  width: 35px;
-  height: 35px;
+  width: 39px;
+  height: 39px;
   border-radius: 50%;
   z-index: 2;
+}
+.save:active {
+  transform: scale(0.9);
+}
+.save[aria-pressed='true'] svg {
+  animation: heart-in 0.3s ease;
+}
+@keyframes heart-in {
+  50% {
+    transform: scale(1.25);
+  }
 }
 .save svg {
   width: 18px;
@@ -398,6 +435,9 @@ footer {
   fill: currentColor;
 }
 .card-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   padding: 20px 18px 17px;
 }
 .card-copy h3 {
@@ -431,11 +471,14 @@ footer {
   width: 15px;
   height: 15px;
 }
+.card-meta:nth-last-child(2) {
+  margin-bottom: 16px;
+}
 .card-price {
   justify-content: space-between;
   padding: 16px 0 0;
   border-top: 1px solid var(--line);
-  margin-top: 16px;
+  margin-top: auto;
   font-size: 13px;
   color: var(--muted);
 }
@@ -508,6 +551,13 @@ footer {
   background: transparent;
   outline: none;
 }
+.search-field input::placeholder {
+  color: #a2a1b5;
+}
+.search-field button {
+  padding: 8px;
+  margin-right: -8px;
+}
 .search-field:focus-within,
 .filter-field:focus-within,
 .filter-field:hover,
@@ -544,6 +594,14 @@ label.filter-field svg:last-child {
   font-size: 13px;
   padding: 10px;
 }
+.result-count {
+  display: none;
+}
+.filters .text-link:disabled {
+  color: var(--muted);
+  opacity: 1;
+  cursor: default;
+}
 footer {
   border-top: 1px solid var(--line);
   justify-content: space-between;
@@ -559,10 +617,23 @@ footer .logo img {
   width: 28px;
 }
 .detail-hero {
+  background-repeat: no-repeat;
   background-size: cover;
   background-position: center 42%;
   position: relative;
   isolation: isolate;
+}
+.detail-hero[data-show='midnight-frequencies'],
+.detail-hero[data-show='bass-republic'],
+.detail-hero[data-show='echoes-unplugged'] {
+  background-position: center 5%;
+  background-origin: content-box;
+  padding-top: 76px;
+}
+.detail-hero[data-show='midnight-frequencies'] .container,
+.detail-hero[data-show='bass-republic'] .container,
+.detail-hero[data-show='echoes-unplugged'] .container {
+  padding-top: 30px;
 }
 .detail-hero::before {
   position: absolute;
@@ -576,9 +647,18 @@ footer .logo img {
   padding-block: 112px 35px;
 }
 .detail-hero .back-link {
-  color: #e5dff5;
+  color: #f8f6ff;
+  background: #0c0a17ab;
+  border: 1px solid #ffffff26;
+  padding: 10px 14px;
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
   margin-bottom: clamp(60px, 8vw, 124px);
   font-size: 14px;
+}
+.detail-hero .back-link:hover {
+  border-color: #b095ff88;
+  background: #1c1729cc;
 }
 .detail-hero .eyebrow {
   letter-spacing: 0.14em;
@@ -717,7 +797,7 @@ footer .logo img {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .home-list .concert-card:nth-child(4) {
-    display: block;
+    display: flex;
   }
   .detail-content {
     grid-template-columns: 1.2fr 1fr;
@@ -816,6 +896,10 @@ footer .logo img {
   }
   .hero h1 {
     font-size: clamp(66px, 18vw, 94px);
+    min-height: clamp(117px, 31.9vw, 166px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
     margin: 14px 0 21px -0.015em;
   }
   .hero .slide-1 h1 {
@@ -880,8 +964,8 @@ footer .logo img {
     margin-top: 28px;
   }
   .hero-controls > button:not(.stage-toggle) {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
   .stage-toggle {
     position: absolute;
@@ -920,7 +1004,7 @@ footer .logo img {
     left: -9px;
   }
   .event-countdown span {
-    font-size: 8px;
+    font-size: 9px;
     letter-spacing: 0.04em;
     margin-top: 4px;
   }
@@ -946,10 +1030,13 @@ footer .logo img {
     padding-inline: 20px;
   }
   .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 9px;
     margin-top: 22px;
   }
   .search-field {
+    grid-column: 1/-1;
     flex-basis: 100%;
     font-size: 16px;
   }
@@ -959,10 +1046,18 @@ footer .logo img {
   }
   .filter-field select {
     width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
   }
   .filters .text-link {
     padding: 10px 0;
-    margin-left: auto;
+    justify-self: end;
+    grid-column: 2;
+  }
+  .result-count {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
   }
   .filters button.filter-field {
     justify-content: center;
@@ -993,14 +1088,20 @@ footer .logo img {
   }
 }
 @media (max-width: 380px) {
+  .filters .filter-field select {
+    padding-inline: 12px 27px;
+  }
+  .filters label.filter-field > svg:first-child {
+    display: none;
+  }
   .hero-actions .btn {
     font-size: 13px;
     padding-inline: 8px;
     gap: 5px;
   }
   .hero-controls > button:not(.stage-toggle) {
-    width: 29px;
-    height: 29px;
+    width: 38px;
+    height: 38px;
   }
   .hero-controls .slide-selector {
     display: none;

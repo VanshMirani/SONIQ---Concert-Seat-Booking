@@ -5,10 +5,10 @@ import {
   Clock3,
   CreditCard,
   Landmark,
+  MapPin,
   AlertCircle,
   ShieldCheck,
   Smartphone,
-  Timer,
   LoaderCircle,
   UserRound,
 } from 'lucide-react'
@@ -20,6 +20,7 @@ const methods = [
   ['netbanking', Landmark, 'Net Banking'],
 ]
 export const methodName = (id) => methods.find(([value]) => value === id)?.[2]
+const HOLD_SECONDS = 5 * 60
 
 function Countdown({ hold, verify }) {
   const [seconds, setSeconds] = useState(() =>
@@ -40,10 +41,28 @@ function Countdown({ hold, verify }) {
     const interval = setInterval(tick, 250)
     return () => clearInterval(interval)
   }, [hold, verify])
+  const urgent = seconds < 60
   return (
-    <div className={'countdown ' + (seconds < 60 ? 'ending' : '')}>
-      <Timer size={18} />
-      Seats held for{' '}
+    <div className={'countdown ' + (urgent ? 'ending' : '')}>
+      <svg className="hold-ring" viewBox="0 0 36 36" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="18" cy="18" r="15" strokeWidth="3" opacity=".18" />
+        <circle
+          cx="18"
+          cy="18"
+          r="15"
+          strokeWidth="3"
+          strokeLinecap="round"
+          pathLength={HOLD_SECONDS}
+          strokeDasharray={HOLD_SECONDS}
+          strokeDashoffset={Math.max(0, HOLD_SECONDS - seconds)}
+          transform="rotate(-90 18 18)"
+        />
+        <path d="M18 10v8l5 3" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span>Seats held for</span>
+      <span className="checkout-announcement" role="status">
+        {urgent && 'Less than a minute remains to complete payment.'}
+      </span>
       <strong role="timer">
         {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}
       </strong>
@@ -214,8 +233,18 @@ export default function Checkout() {
                 {notice || 'Could not refresh the reservation. Reconnecting…'}
               </p>
             )}
+            <span className="checkout-announcement" role="status">
+              {action === 'cancel'
+                ? 'Releasing seats…'
+                : action && 'Processing demo payment via ' + methodName(method) + '…'}
+            </span>
             <div className="pay-buttons" aria-busy={!!action}>
-              <button className="btn btn-primary" disabled={!!action} onClick={() => submit('success')}>
+              <button
+                className="btn btn-primary"
+                aria-busy={action === 'success'}
+                disabled={!!action}
+                onClick={() => submit('success')}
+              >
                 {action === 'success' ? (
                   <>
                     <LoaderCircle className="rotate" />
@@ -225,7 +254,12 @@ export default function Checkout() {
                   <>Simulate Successful Payment · {money(total)}</>
                 )}
               </button>
-              <button className="btn btn-outline" disabled={!!action} onClick={() => submit('failed')}>
+              <button
+                className="btn btn-outline"
+                aria-busy={action === 'failed'}
+                disabled={!!action}
+                onClick={() => submit('failed')}
+              >
                 {action === 'failed' ? (
                   <>
                     <LoaderCircle className="rotate" />
@@ -251,6 +285,7 @@ export default function Checkout() {
                 {eventDate(concert.startsAt)} · {eventTime(concert.startsAt)}
               </p>
               <p>
+                <MapPin />
                 {concert.venue}, {concert.city}
               </p>
             </div>
@@ -262,9 +297,9 @@ export default function Checkout() {
             </span>
           </h3>
           {seats.map((s) => (
-            <div className="line" key={s.id}>
+            <div className="line order-seat" key={s.id}>
               <span>
-                {s.category} · {s.id}
+                <strong>{s.id}</strong> {s.category}
               </span>
               <b>{money(s.price)}</b>
             </div>

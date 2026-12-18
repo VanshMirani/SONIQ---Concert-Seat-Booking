@@ -203,11 +203,32 @@ svg {
   height: 19px;
   stroke-width: 2.1;
 }
+
+.btn-primary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: linear-gradient(106deg, transparent 27%, #ffffff33, transparent 70%);
+  transform: translateX(-120%);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn-primary:not(:disabled):hover::after {
+    transform: translateX(120%);
+    transition: transform 0.65s ease;
+  }
+}
 .btn:not(:disabled):hover {
   transform: translateY(-2px);
 }
 .btn:not(:disabled):active {
-  transform: scale(0.97);
+  transform: translateY(1px) scale(0.975);
+  transition-duration: 90ms;
 }
 .btn-primary {
   background: linear-gradient(112deg, #8f60fb, #723eef);
@@ -262,6 +283,19 @@ svg {
 .logo img {
   width: 38px;
   height: auto;
+}
+.header nav svg,
+.menu-scrim {
+  display: none;
+}
+.user-button svg {
+  transition: transform 0.2s ease;
+}
+.user-button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.header:not(.opaque) {
+  background: linear-gradient(#05050b57, transparent);
 }
 .header nav {
   gap: 38px;
@@ -411,25 +445,100 @@ svg {
   width: 36px;
   height: 36px;
 }
-.loader {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 40px;
+
+/* Delayed placeholders keep fast route changes free of flashes. */
+.skeleton {
+  animation: placeholder-in 0.25s 0.12s ease both;
+  pointer-events: none;
 }
-.loader i {
-  height: 36px;
-  width: 5px;
-  border-radius: 8px;
-  background: var(--violet);
-  animation: bar 0.65s ease-in-out infinite alternate;
+.sk-title,
+.sk-banner,
+.sk-panel > div,
+.sk-panel i {
+  display: block;
+  background: linear-gradient(105deg, #ffffff04 29%, #baafff10 46%, #ffffff04 63%) #14141f;
+  background-size: 250% 100%;
+  animation: glimmer 1.8s linear infinite;
+  border-radius: 12px;
 }
-.loader i:first-child,
-.loader i:last-child {
-  background: var(--cyan);
+.sk-title {
+  width: min(65%, 290px);
+  height: 38px;
+  margin-bottom: 28px;
+}
+.sk-banner {
+  height: clamp(130px, 23vw, 290px);
+  margin-bottom: 24px;
+  border-radius: 20px;
+}
+.sk-row,
+.sk-columns {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(4, 1fr);
+}
+.sk-columns {
+  grid-template-columns: 1.7fr 1fr;
+}
+.sk-panel {
+  padding: 16px;
+  min-height: 230px;
+  border-radius: 20px;
+  background: #0f0f18;
+  border: 1px solid var(--line);
+}
+.sk-panel > div {
+  height: 126px;
+}
+.sk-panel i {
+  height: 15px;
+  width: 77%;
+  margin: 15px 0;
+}
+.sk-panel i:last-child {
+  width: 48%;
+}
+.sk-columns .sk-panel > div {
+  height: 200px;
+}
+.sk-panel > div.sk-venue {
+  height: 440px;
+  mask-image: radial-gradient(closest-side, #000 77%, transparent 80%);
+  mask-size: 8.3333% 10%;
+}
+@keyframes glimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -70% 0;
+  }
+}
+@keyframes placeholder-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 900px) {
+  .sk-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 690px) {
+  .sk-row,
+  .sk-columns {
+    grid-template-columns: 1fr;
+  }
+  .sk-row .sk-panel:nth-child(n + 3) {
+    display: none;
+  }
 }
 .toast {
-  gap: 12px;
+  --tone: var(--accent);
+  gap: 11px;
   position: fixed;
   z-index: 50;
   bottom: 28px;
@@ -437,24 +546,68 @@ svg {
   right: 0;
   margin: auto;
   width: max-content;
-  max-width: 92%;
-  padding: 15px 20px;
-  border: 1px solid #ffffff20;
-  border-radius: 14px;
-  box-shadow: 0 10px 45px #0009;
-  background: #222237;
+  max-width: min(92%, 480px);
+  padding: 12px 12px 12px 17px;
+  border: 1px solid #ffffff21;
+  border-radius: 16px;
+  box-shadow:
+    0 10px 45px #000a,
+    inset 0 1px #ffffff0a;
+  background: #191927f5;
+  backdrop-filter: blur(16px);
   font-size: 14px;
   line-height: 1.5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.toast::after {
+  content: '';
+  height: 2px;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--tone);
+  box-shadow: 0 0 14px var(--tone);
+  transform-origin: left;
+  animation: toast-life var(--toast-duration) linear forwards;
+}
+@keyframes toast-life {
+  to {
+    transform: scaleX(0);
+  }
+}
+.toast.success {
+  --tone: #63e3aa;
+}
+.toast.error {
+  --tone: #ff8faa;
 }
 .toast > svg {
-  width: 21px;
-  color: var(--accent);
-}
-.toast.error > svg {
-  color: #ff8faa;
+  width: 20px;
+  color: var(--tone);
 }
 .toast button {
-  padding: 5px;
+  padding: 8px;
+  color: #c3bed6;
+  border-radius: 10px;
+  pointer-events: auto;
+}
+.toast button:hover {
+  background: #ffffff12;
+  color: #fff;
+}
+.sm-page .toast {
+  position: relative;
+  scroll-margin-top: 92px;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  margin: 0 auto 12px;
+  z-index: 6;
+}
+.sm-page .toast button {
+  margin-left: auto;
 }
 @keyframes bar {
   from {
@@ -464,6 +617,7 @@ svg {
     transform: scaleY(1);
   }
 }
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -521,28 +675,98 @@ svg {
   .header nav {
     display: none;
   }
+
   .header nav.nav-open {
     position: absolute;
     left: 0;
     top: 100%;
     width: 100%;
     display: flex;
-    align-items: flex-start;
     flex-direction: column;
-    gap: 6px;
-    background: #0d0d18fa;
-    padding: 14px 24px 24px;
-    box-shadow: 0 30px 50px #0006;
+    gap: 5px;
+    background: #10101afb;
+    padding: 10px 18px 18px;
+    box-shadow: 0 25px 44px #0007;
+    border-radius: 0 0 24px 24px;
+    border-bottom: 1px solid var(--line);
+    animation: menu-drop 0.23s cubic-bezier(0.2, 0.8, 0.22, 1) both;
+  }
+  .menu-scrim {
+    display: block;
+    position: absolute;
+    top: 100%;
+    height: 100dvh;
+    inset-inline: 0;
+    background: #04030980;
+    backdrop-filter: blur(4px);
+    animation: placeholder-in 0.2s ease both;
+  }
+  .header nav a {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 14px;
+    padding: 15px 16px;
+    min-height: 52px;
+    border-radius: 13px;
+    font-size: 16px;
+    font-weight: 560;
+    color: #d3d1e1;
+  }
+  .header nav a::after {
+    display: none;
+  }
+  .header nav a.active {
+    background: linear-gradient(96deg, #8652f638, #8652f614);
+    color: #fff;
+  }
+  .header nav a svg {
+    display: block;
+    color: #b5afcb;
+  }
+  .header nav a.active svg {
+    color: #b99cff;
+  }
+  .header nav a svg:last-child {
+    margin-left: auto;
+  }
+  .header nav a:active {
+    background: #ffffff0d;
   }
   .profile {
     margin-left: auto;
   }
+  .user-button {
+    min-height: 44px;
+  }
   .switcher {
-    right: -38px;
+    right: -55px;
   }
   .mobile-menu {
-    display: block;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    margin-right: -10px;
+    border-radius: 12px;
   }
+  .mobile-menu[aria-expanded='true'] {
+    background: #ffffff0e;
+  }
+  .mobile-menu svg {
+    animation: placeholder-in 0.15s ease;
+  }
+  @keyframes menu-drop {
+    from {
+      transform: translateY(-9px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
   .avatar {
     width: 32px;
     height: 32px;
@@ -567,9 +791,48 @@ svg {
     font-size: 14px;
     gap: 12px;
   }
+
   .toast {
-    top: 78px;
-    bottom: auto;
+    font-size: 13px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    gap: 9px;
+    padding: 9px 10px 9px 14px;
+  }
+  body:has(.detail-cta) .toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  body:has(.nav-open, .switcher) .toast {
+    visibility: hidden;
+  }
+}
+
+/* The entrance motion runs on content only, keeping fixed controls anchored. */
+@media (prefers-reduced-motion: no-preference) {
+  main > .inner-page:not(.skeleton),
+  .detail-content,
+  .sm-layout,
+  .discovery.inner-page,
+  .home-list .concert-card {
+    animation: page-in 0.32s cubic-bezier(0.22, 0.8, 0.26, 1) backwards;
+  }
+  .home-list .concert-card:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .home-list .concert-card:nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .home-list .concert-card:nth-child(4) {
+    animation-delay: 120ms;
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0.35;
+      translate: 0 9px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -41,22 +41,53 @@
   width: 21px;
 }
 .countdown {
-  background: #11212a;
-  border: 1px solid #22d3ee40;
-  color: #92eaf8;
+  --signal: #32d9f1;
+  background: linear-gradient(105deg, #103039, #0f1c28);
+  border: 1px solid #22d3ee4d;
+  color: #aaebf5;
   font-size: 14px;
-  gap: 8px;
-  padding: 10px 16px;
-  border-radius: 12px;
+  gap: 10px;
+  padding: 8px 17px 8px 10px;
+  border-radius: 15px;
+  white-space: nowrap;
+}
+.hold-ring {
+  width: 34px;
+  height: 34px;
+  color: var(--signal);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 30%, transparent));
+}
+.hold-ring circle {
+  transition: stroke-dashoffset 0.9s linear;
+}
+.checkout-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 .countdown strong {
-  font: 700 20px/1 var(--heading);
+  font: 700 23px/1 var(--heading);
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 .countdown.ending {
-  color: #ff97a3;
-  background: #301321;
-  border-color: #e93f664d;
+  --signal: #ff7890;
+  color: #ffb6c1;
+  background: linear-gradient(105deg, #3b1423, #22101e);
+  border-color: #f75a805e;
+  animation: hold-warning 1.8s ease-in-out infinite;
+}
+.countdown.ending strong {
+  color: #ff96a9;
+}
+@keyframes hold-warning {
+  50% {
+    border-color: #ff7890ba;
+    box-shadow: 0 0 18px #fa4f7626;
+  }
 }
 .contact-data {
   display: flex;
@@ -89,11 +120,26 @@
   border-radius: 14px;
   font-size: 14px;
   font-weight: 550;
+  transition:
+    border-color 180ms,
+    background-color 180ms,
+    box-shadow 180ms;
 }
-.methods button:hover,
+.methods button:enabled:hover {
+  background-color: #8b5cf60f;
+  border-color: #b190ff94;
+}
 .methods button[aria-pressed='true'] {
-  background: #8b5cf61a;
+  background: radial-gradient(ellipse at 50% 0%, #9353ff3d, #8b5cf615);
   border-color: var(--violet);
+  box-shadow:
+    inset 0 0 0 1px #b69aff42,
+    0 4px 22px #6922fa12;
+  opacity: 1;
+}
+.methods button[aria-pressed='true'] > svg {
+  color: #d1bdff;
+  filter: drop-shadow(0 0 8px #9764ff9c);
 }
 .methods button > svg {
   color: var(--accent);
@@ -114,6 +160,14 @@
 .methods button[aria-pressed='true'] span {
   background: var(--violet);
 }
+.methods button span svg {
+  animation: method-check 200ms ease-out;
+}
+@keyframes method-check {
+  from {
+    transform: scale(0.4);
+  }
+}
 .demo-hint,
 .payment-error {
   font-size: 14px;
@@ -133,6 +187,10 @@
 }
 .payment-error {
   margin-top: 15px;
+  border: 1px solid #f76f872e;
+  border-radius: 12px;
+  background: #f2577610;
+  padding: 12px 14px;
 }
 .pay-buttons {
   gap: 12px;
@@ -140,6 +198,29 @@
 }
 .pay-buttons .btn {
   min-height: 50px;
+}
+.pay-buttons .btn[aria-busy='true'] {
+  position: relative;
+  overflow: hidden;
+  opacity: 1;
+  cursor: progress;
+}
+.pay-buttons .btn[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 31%, #ffffff24 50%, transparent 69%);
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, transparent 33%, #b5faff, transparent 67%) 1;
+  animation: payment-sweep 1.15s ease-in-out infinite;
+}
+@keyframes payment-sweep {
+  from {
+    transform: translateX(-72%);
+  }
+  to {
+    transform: translateX(72%);
+  }
 }
 .cancel {
   width: fit-content;
@@ -154,6 +235,7 @@
 .order {
   position: sticky;
   top: 106px;
+  background: radial-gradient(ellipse at 0 0, #8b5cf617, transparent 66%), var(--panel);
 }
 .order-show {
   border-bottom: 1px solid var(--line);
@@ -167,6 +249,13 @@
   object-fit: cover;
   object-position: 67% center;
   border-radius: 12px;
+  box-shadow: 0 5px 18px #09031f66;
+}
+.order-show h2 {
+  transition: color 200ms;
+}
+.order-show:hover h2 {
+  color: #cbb8ff;
 }
 .order-show p {
   color: #c3c2d6;
@@ -202,6 +291,22 @@
   color: var(--text);
   font-weight: 520;
 }
+.order-seat span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.order-seat strong {
+  display: inline-grid;
+  place-items: center;
+  color: #d9ccff;
+  background: #8b5cf618;
+  border: 1px solid #af8bff47;
+  border-radius: 7px;
+  min-width: 42px;
+  padding: 3px 7px;
+  font: 650 14px/1.35 var(--heading);
+}
 .order hr {
   border: 0;
   height: 1px;
@@ -214,7 +319,7 @@
   font-size: 18px;
 }
 .total strong {
-  color: var(--text);
+  color: #d8c9ff;
   font-size: 22px;
 }
 .confirmation {
@@ -228,17 +333,28 @@
 .confirm-message > span {
   display: grid;
   place-items: center;
+  position: relative;
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #32e4ae, #1cab64);
+  background: linear-gradient(145deg, #57f7d1, #21c379 82%);
   color: #071a19;
-  box-shadow: 0 0 42px #22c55e30;
-  margin-bottom: 18px;
+  box-shadow:
+    inset 0 2px 1px #ffffff50,
+    0 0 0 7px #30e9b010,
+    0 0 48px #22c59942;
+  margin-bottom: 22px;
+}
+.confirm-message > span::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border: 1px solid #4af4c54a;
+  border-radius: 50%;
 }
 .confirm-message > span svg {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   stroke-width: 3;
 }
 .confirm-message h1 {
@@ -262,15 +378,21 @@
   top: -20px;
   width: 7px;
   height: 13px;
+  border-radius: 2px;
   animation: fall ease-in forwards;
+}
+.confetti i:nth-child(even) {
+  width: 5px;
+  height: 8px;
+  --drift: 70px;
 }
 @keyframes fall {
   0% {
     transform: translate(0, 0) rotate(0);
   }
   100% {
-    transform: translate(-60px, 103vh) rotate(650deg);
-    opacity: 0.2;
+    transform: translate(var(--drift, -60px), 103vh) rotate(650deg) rotateY(470deg);
+    opacity: 0;
   }
 }
 .ticket {
@@ -278,11 +400,13 @@
   grid-template-columns: minmax(0, 1fr) 235px;
   isolation: isolate;
   position: relative;
-  background: linear-gradient(130deg, #211638, #100d1e 54%, #17132c);
-  border: 1px solid #af8bff52;
+  background: linear-gradient(125deg, #171226, #100d1e 54%, #17132c);
+  border: 1px solid #b693ff69;
   border-radius: 22px;
   text-align: left;
-  box-shadow: 0 24px 90px #50169c25;
+  box-shadow:
+    0 24px 90px #50169c28,
+    inset 0 1px #fff1;
   overflow: hidden;
   margin: 36px auto 30px;
 }
@@ -290,6 +414,9 @@
   min-width: 0;
 }
 .ticket-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   min-height: 182px;
   display: flex;
   flex-direction: column;
@@ -298,6 +425,15 @@
   padding: 28px 34px 12px;
   background-size: cover;
   background-position: center 43%;
+}
+.ticket-cover::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  z-index: -1;
+  background:
+    linear-gradient(0deg, #110e20, #110e2040 48%, transparent 80%),
+    linear-gradient(100deg, #0c081cd9, #14092f69 50%, #130a270a);
 }
 .ticket-cover .logo {
   font-size: 18px;
@@ -320,7 +456,7 @@
 .ticket dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 22px;
+  gap: 18px;
   padding: 16px 34px 30px;
 }
 .ticket dt,
@@ -340,6 +476,19 @@
 .ticket-seats {
   grid-column: 1/-1;
 }
+.ticket-seats dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.ticket-seats dd span {
+  color: #e8dfff;
+  background: #946dff17;
+  border: 1px solid #ae86ff47;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 14px;
+}
 .paid {
   display: inline-flex;
   vertical-align: middle;
@@ -356,7 +505,9 @@
   height: 14px;
 }
 .ticket-stub {
-  background: radial-gradient(circle at 80% 25%, #8c5aff38, transparent 75%);
+  background:
+    radial-gradient(circle at 80% 25%, #8c5aff47, transparent 68%),
+    radial-gradient(ellipse at 10% 94%, #45ceff0f, transparent 70%);
   border-left: 2px dashed #b699ff5c;
   position: relative;
   display: flex;
@@ -366,13 +517,27 @@
   text-align: center;
   padding: 24px 18px;
 }
-.ticket-stub > svg:first-child {
-  color: #b69cff;
+.ticket-seal {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: #c5afff;
   margin-bottom: 20px;
 }
-.ticket-stub > svg:nth-child(2) {
-  border-radius: 10px;
+.ticket-seal svg:first-child,
+.ticket-seal svg:last-child {
+  color: #ad89ff96;
+  mask-image: linear-gradient(90deg, #0002, #000);
+}
+.ticket-seal svg:last-child {
+  transform: scaleX(-1);
+}
+.ticket-qr {
+  border-radius: 12px;
   margin-bottom: 25px;
+  box-shadow:
+    0 0 0 5px #bbb3ff14,
+    0 10px 28px #07051e66;
 }
 .ticket-stub b,
 .reference {
@@ -391,6 +556,50 @@
   border-radius: 50%;
   background: #090710;
   border: 1px solid #af8bff52;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .confirm-message > span::after {
+    animation: success-pulse 1s 200ms ease-out;
+  }
+  .confirm-message > span svg path {
+    stroke-dasharray: 32;
+    animation: draw-check 400ms 150ms ease-out backwards;
+  }
+  .confirm-message + .ticket {
+    animation: ticket-rise 490ms 120ms cubic-bezier(0.22, 0.72, 0.23, 1) backwards;
+  }
+  .confirm-message + .ticket .ticket-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 34%, #ffffff27 48%, transparent 60%);
+    pointer-events: none;
+    animation: payment-sweep 1.2s 420ms ease-out both;
+  }
+}
+@keyframes success-pulse {
+  70% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  71% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes draw-check {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ticket-rise {
+  from {
+    translate: 0 16px;
+    opacity: 0;
+  }
 }
 .ticket-stub::after {
   top: auto;
@@ -563,11 +772,16 @@
   }
   .countdown {
     font-size: 12px;
-    padding: 9px;
-    gap: 5px;
+    padding: 6px 10px 6px 7px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .hold-ring {
+    width: 26px;
+    height: 26px;
   }
   .countdown strong {
-    font-size: 16px;
+    font-size: 17px;
   }
   .contact-data {
     flex-direction: column;
@@ -618,10 +832,10 @@
     left: auto;
     right: -16px;
   }
-  .ticket-stub > svg:first-child {
+  .ticket-seal {
     display: none;
   }
-  .ticket-stub > svg:nth-child(2) {
+  .ticket-qr {
     margin-bottom: 15px;
   }
   .ticket dl {
@@ -638,6 +852,10 @@
   }
   .ticket dd {
     font-size: 14px;
+  }
+  .ticket-seats dd span {
+    font-size: 13px;
+    padding: 4px 8px;
   }
   .ticket-actions {
     gap: 10px;
@@ -673,9 +891,39 @@
   }
 }
 @media (max-width: 370px) {
-  .checkout .heading-row {
-    align-items: flex-start;
-    flex-direction: column;
+  .checkout .surface {
+    padding: 15px;
+  }
+  .order-show {
+    gap: 12px;
+  }
+  .order-show img {
+    width: 60px;
+    height: 74px;
+  }
+  .order-show p {
+    font-size: 12px;
+  }
+  .total b {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+  .total strong {
+    font-size: 19px;
+  }
+  .methods {
+    grid-template-columns: 1fr 1fr 1.32fr;
+    gap: 5px;
+  }
+  .methods button {
+    padding-inline: 3px;
+  }
+  .countdown span:first-of-type {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .confirm-message h1 {
+    font-size: 27px;
   }
   .tabs {
     gap: 12px;
@@ -687,6 +935,10 @@
 @media print {
   @page {
     margin: 12mm;
+    background: white;
+  }
+  :root {
+    color-scheme: light;
   }
   * {
     print-color-adjust: exact;
@@ -721,6 +973,9 @@
   .ticket-stub {
     border-top: 0;
     border-left: 2px dashed #b699ff5c;
+  }
+  .ticket-qr {
+    box-shadow: none;
   }
   .ticket-stub b {
     font-size: 12px;

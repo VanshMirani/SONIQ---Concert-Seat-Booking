@@ -56,7 +56,7 @@ function reconcile(previous, snapshot) {
 
 function Stage() {
   return (
-    <svg className="sm-stage" viewBox="0 0 640 104" role="img" aria-label="Stage">
+    <svg className="sm-stage" viewBox="0 0 640 110" role="img" aria-label="Stage">
       <defs>
         <linearGradient id="sm-rim">
           <stop stopColor="#7c3aed" />
@@ -65,44 +65,64 @@ function Stage() {
           <stop offset="1" stopColor="#22d3ee" />
         </linearGradient>
         <linearGradient id="sm-platform" x1="0" y1="0" x2="0" y2="1">
-          <stop stopColor="#16142b" />
-          <stop offset="1" stopColor="#382868" />
+          <stop stopColor="#14112e" />
+          <stop offset=".52" stopColor="#362565" />
+          <stop offset="1" stopColor="#261e42" />
         </linearGradient>
-        {['#b59aff', '#67e8f9'].map((color, i) => (
-          <linearGradient id={`sm-beam-${i}`} key={color} x1="0" y1="0" x2="0" y2=".69">
-            <stop stopColor={color} stopOpacity=".8" />
+        {['#b07aff', '#51e4ff'].map((color, i) => (
+          <linearGradient id={`sm-beam-${i}`} key={color} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor={color} />
+            <stop offset=".5" stopColor={color} stopOpacity=".37" />
             <stop offset="1" stopColor={color} stopOpacity="0" />
           </linearGradient>
         ))}
-        <path id="sm-edge" d="M64 70 Q320 10 576 70" />
+        <path id="sm-edge" d="M64 66 Q320 22 576 66" />
+        <g id="sm-stack">
+          <rect width="23" height="40" rx="4" fill="#0c0b1e" stroke="#ffffff55" />
+          {[6, 14, 22, 30].map((y) => (
+            <path key={y} d={`M4 ${y} h15`} stroke="#393855" strokeWidth="4" />
+          ))}
+          <path d="M6 37 h11" stroke="#ded6ff" />
+        </g>
+        <g id="sm-meter">
+          {[5, 10, 15, 7, 12, 5, 8, 16, 20, 12, 6, 11, 5, 8, 15, 10, 5].map((h, i) => (
+            <rect key={i} x={i * 6} y={-h / 2} width="3" height={h} rx="1.5" />
+          ))}
+        </g>
       </defs>
+      <use href="#sm-stack" transform="translate(41 24) rotate(10)" />
+      <use href="#sm-stack" transform="translate(599 24) scale(-1 1) rotate(10)" />
       <path
-        d="M64 70 L89 32 Q320 -16 551 32 L576 70 Q320 10 64 70Z"
+        d="M64 66 L87 25 Q320 -17 553 25 L576 66 Q320 22 64 66Z"
         fill="url(#sm-platform)"
-        stroke="#544182"
+        stroke="url(#sm-rim)"
+        strokeOpacity=".48"
       />
-      <path d="M64 70 Q320 10 576 70 V79 Q320 19 64 79Z" fill="#252241" />
-      <use href="#sm-edge" stroke="url(#sm-rim)" fill="none" strokeWidth="4" className="sm-glow" />
-      <use href="#sm-edge" stroke="url(#sm-rim)" fill="none" strokeWidth="2" />
+      <use href="#sm-meter" transform="translate(148 31) rotate(-4)" fill="#b996ff" />
+      <use href="#sm-meter" transform="translate(492 31) scale(-1 1) rotate(-4)" fill="#9feeff" />
+      <path d="M64 66 Q320 22 576 66 V77 Q320 33 64 77Z" fill="#100c2a" stroke="#4a3b82" />
+      <use href="#sm-edge" y="6" stroke="url(#sm-rim)" fill="none" strokeWidth="2" strokeDasharray="2 5" />
+      <use href="#sm-edge" stroke="url(#sm-rim)" fill="none" strokeWidth="9" className="sm-glow" />
+      <use href="#sm-edge" stroke="url(#sm-rim)" fill="none" strokeWidth="2.5" />
       <g className="sm-rig">
-        {[85, 120, 155, 485, 520, 555].map((x, index) => (
-          <g key={x} transform={`translate(${x} ${40 + 30 * ((x - 320) / 256) ** 2})`}>
+        {[82, 128, 174, 220, 420, 466, 512, 558].map((x, index) => (
+          <g key={x} transform={`translate(${x} ${44 + 22 * ((x - 320) / 256) ** 2})`}>
             <path
-              d="M-2 0 L-36 56 H36 L2 0 Z"
-              fill={`url(#sm-beam-${index < 3 ? 0 : 1})`}
+              d="M-2 0 L-37 49 H37 L2 0 Z"
+              fill={`url(#sm-beam-${index < 4 ? 0 : 1})`}
               style={{ animationDelay: `-${index * 1.3}s` }}
             />
-            <ellipse rx="3.5" ry="2" fill="#fff" />
+            <ellipse rx="4" ry="2.25" fill="#fff" />
           </g>
         ))}
       </g>
       <text
         x="323"
-        y="32"
+        y="31"
         fill="#f1edff"
         textAnchor="middle"
         fontWeight="700"
-        fontSize="18"
+        fontSize="19"
         letterSpacing="6"
       >
         STAGE
@@ -128,8 +148,10 @@ function Seat({ seat, selected, busy, onChoose, tabStop, onFocus }) {
     >
       <span className="sm-surface">{state === 'booked' ? <X size={12} /> : seat.number}</span>
       <span className="sm-tooltip" aria-hidden="true">
-        {description}
-        <small>{state === 'mine' ? 'Resume payment' : seatStates[state]}</small>
+        {seat.id} · {seat.category}
+        <small>
+          {money(seat.price)} · {state === 'mine' ? 'Resume payment' : seatStates[state]}
+        </small>
       </span>
     </button>
   )
@@ -188,7 +210,7 @@ function Venue({ seats, selection, busy, onChoose, zoom }) {
           {tiers.map(([category, seats]) => (
             <div className="sm-tier" role="group" aria-label={category} key={category}>
               <h2>
-                {category} <span>{money(seats[0].price)}</span>
+                <strong>{category}</strong> <span>{money(seats[0].price)}</span>
               </h2>
               {groupedSeats(seats, 'row').map(([row, rowSeats]) => (
                 <div className="sm-row" key={row} role="group" aria-label={`Row ${row}`}>
@@ -284,11 +306,13 @@ function Summary({ concert, chosen, subtotal, fee, busy, remove, submit, close }
         <span>Convenience fee (5%)</span>
         {money(fee)}
       </div>
-      <div className="sm-line sm-total">
-        <strong>Total</strong>
-        <strong>{money(subtotal + fee)}</strong>
+      <div className="sm-summary-actions">
+        <div className="sm-line sm-total">
+          <strong>Total</strong>
+          <strong>{money(subtotal + fee)}</strong>
+        </div>
+        {submit}
       </div>
-      {submit}
       <p className="sm-hint">
         <Clock3 size={14} /> Seats held for 5 minutes at checkout
       </p>
@@ -298,7 +322,7 @@ function Summary({ concert, chosen, subtotal, fee, busy, remove, submit, close }
 
 function SeatPicker({ id }) {
   const navigate = useNavigate()
-  const { toast } = useSession()
+  const { toast, seatNotice } = useSession()
   const [{ snapshot, selection, notice }, setMap] = useState({ selection: [] })
   const [busy, setBusy] = useState(false)
   const [zoom, setZoom] = useState(1)
@@ -365,7 +389,7 @@ function SeatPicker({ id }) {
     if (seat.status !== 'available') return
     const removing = selection.includes(seat.id)
     if (!removing && selection.length >= LIMIT) {
-      toast('Choose up to six seats per booking. Remove a seat to add another.')
+      toast('Six-seat limit reached. Remove a seat to add another.')
       return
     }
     setMap((prev) => ({
@@ -448,6 +472,7 @@ function SeatPicker({ id }) {
         </div>
       </div>
 
+      {seatNotice}
       {notice && (
         <div className="sm-message" role="alert">
           <CircleAlert size={17} /> {notice}
@@ -479,7 +504,7 @@ function SeatPicker({ id }) {
           onClick={() => sheet.current.showModal()}
         >
           <span aria-live="polite">
-            {chosen.length} {chosen.length === 1 ? 'seat' : 'seats'} <ChevronUp size={14} />
+            Summary ({chosen.length}) <ChevronUp size={14} />
           </span>
           <strong>{money(subtotal + fee)}</strong>
         </button>

@@ -6,18 +6,26 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useResource, money, eventDate, eventTime, Logo, Loading, EventInfo, isPast } from './shared.jsx'
 import { methodName } from './Checkout.jsx'
 
-function ticketSeats(seats) {
-  return [...new Set(seats.map((s) => s.category))]
-    .map(
-      (category) =>
-        category +
-        ' · ' +
-        seats
-          .filter((s) => s.category === category)
-          .map((s) => s.id)
-          .join(', '),
-    )
-    .join('  /  ')
+function ticketSeatGroups(seats) {
+  return [...new Set(seats.map((s) => s.category))].map((category) => {
+    const labels = seats.filter((s) => s.category === category).map((s) => s.id)
+    return category + ' · ' + labels.join(', ')
+  })
+}
+
+function TicketWave() {
+  return (
+    <svg
+      viewBox="0 0 53 32"
+      width="53"
+      height="32"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+    >
+      <path d="M2 15v2 M7 12v8 M12 10v12 M17 13v6 M22 8v16 M27 3v26 M32 9v14 M37 7v18 M42 13v6 M47 11v10 M52 15v2" />
+    </svg>
+  )
 }
 
 function Paid({ booking }) {
@@ -68,7 +76,11 @@ export function DigitalTicket() {
       {celebrate ? (
         <div className="confirm-message" role="status">
           <Confetti />
-          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring' }}>
+          <motion.span
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ type: 'spring', stiffness: 270, damping: 17 }}
+          >
             <Check />
           </motion.span>
           <h1>Booking confirmed!</h1>
@@ -86,8 +98,7 @@ export function DigitalTicket() {
           <div
             className="ticket-cover"
             style={{
-              backgroundImage:
-                'linear-gradient(0deg,#0f0d1d 0%,rgba(11,10,22,.12) 94%),url(' + concert.artwork + ')',
+              backgroundImage: 'url(' + concert.artwork + ')',
             }}
           >
             <Logo />
@@ -109,7 +120,11 @@ export function DigitalTicket() {
             </div>
             <div className="ticket-seats">
               <dt>Seats ({seats.length})</dt>
-              <dd>{ticketSeats(seats)}</dd>
+              <dd>
+                {ticketSeatGroups(seats).map((group) => (
+                  <span key={group}>{group}</span>
+                ))}
+              </dd>
             </div>
             <div>
               <dt>Ticket holder</dt>
@@ -124,8 +139,13 @@ export function DigitalTicket() {
           </dl>
         </div>
         <div className="ticket-stub">
-          <TicketCheck size={30} />
+          <div className="ticket-seal" aria-hidden="true">
+            <TicketWave />
+            <TicketCheck size={30} />
+            <TicketWave />
+          </div>
           <QRCodeSVG
+            className="ticket-qr"
             value={booking.id}
             size={154}
             level="M"
@@ -195,7 +215,7 @@ export function Bookings() {
               <p className="reference">{b.id}</p>
               <h2>{b.concert.name}</h2>
               <EventInfo concert={b.concert} />
-              <p className="booked-seats">{ticketSeats(b.seats)}</p>
+              <p className="booked-seats">{ticketSeatGroups(b.seats).join('  /  ')}</p>
             </div>
             <div className="history-actions">
               <div>

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { AlertCircle, RefreshCw, CalendarDays, MapPin, Clock3 } from 'lucide-react'
 
 export const Session = createContext(null)
@@ -119,33 +119,47 @@ export function EventInfo({ concert, showTime = true }) {
 }
 
 export function Loading({ error, retry }) {
+  const { pathname } = useLocation()
+  if (!error) {
+    const catalog = pathname === '/' || pathname === '/concerts'
+    const map = pathname.endsWith('/seats')
+    return (
+      <div className="container inner-page skeleton" role="status" aria-label="Loading SONIQ">
+        <div className="sk-title" />
+        {catalog && <div className="sk-banner" />}
+        <div className={catalog ? 'sk-row' : 'sk-columns'} aria-hidden="true">
+          {Array.from({ length: catalog ? 4 : 2 }, (_, i) => (
+            <div key={i} className="sk-panel">
+              {map && !i ? (
+                <div className="sk-venue" />
+              ) : (
+                <>
+                  <div />
+                  <i />
+                  <i />
+                  <i />
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="loading" role="status">
-      {error ? (
-        <>
-          <AlertCircle size={35} />
-          <h2>{error.status === 404 ? 'Page unavailable' : 'Something went wrong'}</h2>
-          <p>{error.message}</p>
-          {retry && error.status !== 404 && (
-            <button className="btn btn-primary" onClick={retry}>
-              <RefreshCw />
-              Try again
-            </button>
-          )}
-          <Link className="text-link" to="/">
-            Back to Home
-          </Link>
-        </>
-      ) : (
-        <>
-          <div className="loader">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <i key={i} style={{ animationDelay: i * 100 + 'ms' }} />
-            ))}
-          </div>
-          Loading…
-        </>
+      <AlertCircle size={35} />
+      <h2>{error.status === 404 ? 'Page unavailable' : 'Something went wrong'}</h2>
+      <p>{error.message}</p>
+      {retry && error.status !== 404 && (
+        <button className="btn btn-primary" onClick={retry}>
+          <RefreshCw />
+          Try again
+        </button>
       )}
+      <Link className="text-link" to="/">
+        Back to Home
+      </Link>
     </div>
   )
 }

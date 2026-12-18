@@ -49,10 +49,10 @@ function mountStage(root, canvas, context) {
   const pointer = new THREE.Vector2()
   const offset = new THREE.Vector2()
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-  const dust = haze(scene)
+  const { dust, noise } = haze(scene, time)
   buildRig(scene)
   addScreens(scene, time)
-  const animateLights = lighting(scene)
+  const animateLights = lighting(scene, time, noise)
   audience(scene, 5.2, 43)
   audience(scene, 9.4, 32)
   root.append(canvas)
@@ -127,6 +127,7 @@ function mountStage(root, canvas, context) {
       item.material?.dispose()
       if (item.isInstancedMesh) item.dispose()
     })
+    noise.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
     canvas.remove()
@@ -153,7 +154,6 @@ const panel = `
   void main() {
     vec2 p = (v-.5)*vec2(1.91,1.);
     vec3 col = vec3(.025,.012,.10);
-    vec3 rgb = mix(aqua,pink,v.x);
     if (mode == 0) {
       float a = atan(p.y,p.x);
       float radius = length(p);
@@ -171,6 +171,7 @@ const panel = `
       col += tint * glow(r-.36,.023)*.58;
       float sweep = sin(35.*radius - 3.*time + 2.*wave);
       col += violet * smoothstep(.36,.79,radius)*(.13+.52*glow(sweep,.12));
+      col += tint * .14 * glow(p.y-.017*sin(time*2.+p.x*7.), .012);
       // SONIQ's six rounded waveform strokes.
       float index = clamp(floor(p.x/.056+3.),0.,5.);
       vec2 stroke = vec2(p.x-(index-2.5)*.056,
@@ -181,7 +182,7 @@ const panel = `
     } else if (mode == 1) {
       float y = fract(v.y*.9 - time*.24 + abs(v.x-.5)*.25);
       col += mix(violet,aqua,y)*(.24+.75*y*y) + pink*glow(y-.8,.09);
-      col += vec3(.44,.2,.6)*step(.8,fract(y*10.));
+      col += vec3(.44,.2,.6)*smoothstep(.72,.94,fract(y*10.));
     } else {
       float x = floor(v.x*64.);
       float energy = .52+.18*sin(x*.26+4.*time)+.19*cos(x*.62+2.7*time)+.09*sin(24.*x+7.*time);
@@ -196,10 +197,13 @@ const beam = `
   varying vec2 v;
   uniform vec3 tint;
   uniform float focus;
+  uniform float time;
+  uniform sampler2D noise;
   void main() {
     float x = abs(v.x-.5)*2./(.025+.975*v.y);
+    float haze = .74+.44*texture2D(noise,v*vec2(.09,.53)+time*vec2(.02,-.04)).r;
     float intensity = pow(max(0., 1.-x),focus)*(1.-v.y)*(1.-v.y);
-    gl_FragColor = vec4(tint, intensity*.92);
+    gl_FragColor = vec4(tint, intensity*haze);
   }
 `
 
@@ -250,12 +254,17 @@ function buildRig(scene) {
     }
     box(side * 10.88, 4.04, 0.01, 0.045, 6.68, 0.2, accent)
   }
-  const rig = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), boxes.length)
+  const rig = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), boxes.length)
   boxes.forEach(([matrix, color], i) => {
     rig.setMatrixAt(i, matrix)
     rig.setColorAt(i, color)
   })
-  scene.add(rig)
+  scene.add(rig, new THREE.HemisphereLight(0xf1eaff, 0x7967ed, 2.7))
+  for (const side of [-1, 1]) {
+    const rim = new THREE.PointLight(side < 0 ? 0x34caff : 0xf651e4, 68, 14)
+    rim.position.set(side * 7, 4.2, 3.8)
+    scene.add(rim)
+  }
 }
 
 function addScreens(scene, time) {
@@ -282,7 +291,7 @@ function addScreens(scene, time) {
   screen(2, 0, 1.29, 1.76, 7.2, 1.08)
 }
 
-function lighting(scene) {
+function lighting(scene, time, noise) {
   const fan = new THREE.PlaneGeometry().translate(0, 0.5, 0)
   const beams = []
   const glows = []
@@ -297,9 +306,11 @@ function lighting(scene) {
         varying vec2 v;
         uniform vec3 tint;
         void main() {
-          float d = length(v-.5);
+          vec2 p = abs(v-.5);
+          float d = length(p);
           float power = pow(max(0.,1.-d*2.),3.);
-          gl_FragColor = vec4(tint+vec3(1.2*exp(-d*55.)),power);
+          float streak = exp(-p.y*135.)*max(0.,1.-p.x*2.);
+          gl_FragColor = vec4(tint+vec3(1.3*exp(-d*44.)),min(1.,power+.62*streak));
         }
       `,
     })
@@ -316,7 +327,12 @@ function lighting(scene) {
         ...additive,
         vertexShader: vertex,
         fragmentShader: beam,
-        uniforms: { tint: { value: new THREE.Vector3(...color) }, focus: { value: width < 1 ? 0.7 : 1.8 } },
+        uniforms: {
+          tint: { value: new THREE.Vector3(...color) },
+          focus: { value: width < 1 ? 0.7 : 1.8 },
+          time,
+          noise: { value: noise },
+        },
       }),
     )
     laser.position.set(x, y, z)
@@ -332,20 +348,21 @@ function lighting(scene) {
     for (let i = 0; i < 5; i++) {
       const x = side * (1 + 2 * i)
       const hue = i % 2 ? color : violet
-      light(x, 7.45, -0.37, hue, 3)
-      ray(x, 7.45, -0.56, hue, 3, 14, -side * (0.22 + i * 0.15), 0.46)
+      light(x, 7.45, -0.37, hue, 3.25)
+      ray(x, 7.45, -0.56, hue, 3.8, 15, -side * (0.22 + i * 0.15), 0.46)
       if (i % 2) ray(x, 7.45, -0.56, hue, 2, 11, Math.PI + side * 0.4, 0.36)
     }
     for (let i = 0; i < 7; i++) {
       ray(8 * side, 0.91, 2.24, i % 2 ? color : violet, 0.11, 21, -side * (0.15 + i * 0.14), 0.23)
     }
-    light(8 * side, 0.94, 2.47, color, 5)
+    light(8 * side, 0.94, 2.47, color, 5.7)
     light(4 * side, 0.94, 2.47, violet, 3)
     ray(4 * side, 0.94, 2.24, color, 3, 16, -side * 0.62, 0.42)
   }
   return (t) => {
     beams.forEach(({ laser, angle, swing }, i) => {
       laser.rotation.z = angle + swing * Math.sin(0.67 * t + angle * 1.4 + i * 0.09)
+      laser.rotation.x = 0.14 * Math.sin(0.52 * t + angle)
     })
     glows.forEach(({ lamp, size }, i) => lamp.scale.setScalar(size * (1 + 0.12 * Math.sin(t * 2 + i))))
   }
@@ -380,7 +397,10 @@ function audience(scene, z, width) {
     dot(dx, dy, 4)
     if (Math.random() > 0.6) {
       ctx.fillStyle = Math.random() > 0.5 ? '#e4c5ff' : '#6cdfff'
+      ctx.shadowColor = ctx.fillStyle
+      ctx.shadowBlur = 9
       ctx.fillRect(dx - 3, dy - 6, 6, 9)
+      ctx.shadowBlur = 0
     }
   }
   const texture = new THREE.CanvasTexture(strip)
@@ -395,19 +415,30 @@ function audience(scene, z, width) {
   scene.add(layer)
 }
 
-function haze(scene) {
+function haze(scene, time) {
+  // A tiny shared noise tile breaks up the light shafts and backlights the mist.
+  const pixels = Uint8Array.from({ length: 64 * 64 }, () => Math.random() * 256)
+  const noise = new THREE.DataTexture(pixels, 64, 64, THREE.RedFormat)
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping
+  noise.minFilter = noise.magFilter = THREE.LinearFilter
+  noise.needsUpdate = true
   const sky = new THREE.Mesh(
     new THREE.PlaneGeometry(240, 240),
     new THREE.ShaderMaterial({
       vertexShader: vertex,
+      uniforms: { time, noise: { value: noise } },
       fragmentShader: `
       varying vec2 v;
+      uniform float time;
+      uniform sampler2D noise;
       void main() {
         vec2 p = (v-.5)*vec2(12.,15.);
         vec3 a = vec3(.12,.32,.81)*exp(-length(p+vec2(.78,.02))*1.9);
         vec3 b = vec3(.72,.11,.59)*exp(-length(p-vec2(.74,.08))*2.);
         vec3 c = vec3(.36,.07,.65)*exp(-length(p)*2.);
-        vec3 sky = mix(vec3(.027,.024,.086), .025+a+b+c, smoothstep(-.7,-.1,p.y));
+        float fog = .72 + .46 * texture2D(noise,p*.14+time*vec2(.008,-.013)).r
+                         + .20 * texture2D(noise,p*.44-time*.007).r;
+        vec3 sky = mix(vec3(.027,.024,.086), .025+(a+b+c)*fog, smoothstep(-.7,-.1,p.y));
         gl_FragColor = vec4(sky,1.);
       }
     `,
@@ -432,5 +463,5 @@ function haze(scene) {
     }),
   )
   scene.add(particles)
-  return particles
+  return { dust: particles, noise }
 }

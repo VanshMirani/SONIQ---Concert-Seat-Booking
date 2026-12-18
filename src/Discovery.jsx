@@ -177,7 +177,7 @@ function ConcertCard({ concert, saved, toggle }) {
       whileHover={{ y: -5, rotateX: 1.6, rotateY: -1.8 }}
     >
       <div className="card-art">
-        <img src={artwork} alt="" loading="lazy" className={id === 'neon-nights' ? 'focus-right' : ''} />
+        <img src={artwork} alt="" fetchPriority="low" className={id === 'neon-nights' ? 'focus-right' : ''} />
         <time dateTime={new Date(startsAt).toISOString()}>
           {day}
           <b>{month}</b>
@@ -223,7 +223,7 @@ function ConcertCard({ concert, saved, toggle }) {
   )
 }
 
-function Filters({ items, params, query, change, reset }) {
+function Filters({ items, params, query, change, reset, count }) {
   const genres = [...new Set(items.map((c) => c.genre))].sort()
   const cities = [...new Set(items.map((c) => c.city))].sort()
   return (
@@ -270,7 +270,10 @@ function Filters({ items, params, query, change, reset }) {
         <Heart />
         Saved
       </button>
-      <button className="text-link" onClick={reset}>
+      <span className="result-count" role="status">
+        {count} {count === 1 ? 'concert' : 'concerts'}
+      </span>
+      <button className="text-link" disabled={!params.size && !query} onClick={reset}>
         Clear filters
       </button>
     </div>
@@ -294,8 +297,15 @@ export function Discovery({ home = false }) {
     const remove = saved.includes(id)
     const next = remove ? saved.filter((value) => value !== id) : [...saved, id]
     setSaved(next)
-    localStorage.setItem(storageKey, JSON.stringify(next))
-    toast(remove ? 'Removed from saved concerts.' : 'Saved. Find it under Concerts → Saved.')
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+      toast(
+        remove ? 'Removed from saved concerts.' : 'Concert saved. Find it in Concerts → Saved.',
+        'success',
+      )
+    } catch {
+      toast('Storage unavailable. Changes will only last on this page.')
+    }
   }
   function change(key, value) {
     if (key === 'q') setQuery(value)
@@ -341,7 +351,7 @@ export function Discovery({ home = false }) {
         ) : (
           <>
             <h1>Concerts</h1>
-            <Filters {...{ items, params, query, change, reset }} />
+            <Filters {...{ items, params, query, change, reset }} count={shown.length} />
           </>
         )}
         {shown.length ? (
@@ -381,7 +391,7 @@ export function Details() {
     Math.floor(durationMinutes / 60) + 'h ' + (durationMinutes % 60 ? (durationMinutes % 60) + 'm' : '')
   return (
     <div className="detail-page">
-      <section className="detail-hero" style={{ backgroundImage: 'url(' + artwork + ')' }}>
+      <section className="detail-hero" data-show={id} style={{ backgroundImage: 'url(' + artwork + ')' }}>
         <div className="container">
           <Link to="/concerts" className="back-link">
             <ArrowLeft /> All concerts
