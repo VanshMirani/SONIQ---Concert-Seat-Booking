@@ -36,6 +36,18 @@ if (!isMainThread) {
   await peer.close()
 }
 
+async function withPeer(dbPath, run) {
+  const worker = new Worker(new URL(import.meta.url), { workerData: { dbPath } })
+  const [origin] = await once(worker, 'message')
+  try {
+    await run(client(origin))
+  } finally {
+    const exit = once(worker, 'exit')
+    worker.postMessage('stop')
+    assert.deepEqual(await exit, [0])
+  }
+}
+
 function client(origin) {
   async function request(path, token, data, expected = 200, method = data ? 'POST' : 'GET') {
     const response = await fetch(origin + '/api' + path, {
@@ -205,10 +217,7 @@ if (isMainThread)
 
     test('twenty competing requests across two SQLite connections admit exactly one winner', async (t) => {
       const main = await fixture(t)
-      const worker = new Worker(new URL(import.meta.url), { workerData: { dbPath: main.dbPath } })
-      const [origin] = await once(worker, 'message')
-      try {
-        const peer = client(origin)
+      await withPeer(main.dbPath, async (peer) => {
         const users = [main.first, main.second, await peer.login(3)]
         const results = await Promise.all(
           Array.from({ length: 20 }, async (_, i) => {
@@ -233,11 +242,65 @@ if (isMainThread)
         assert.equal(main.count('payments'), 1)
         assert.equal(main.count('bookings'), 1)
         assert.equal(main.count('booking_seats'), 1)
-      } finally {
-        const exit = once(worker, 'exit')
-        worker.postMessage('stop')
-        assert.deepEqual(await exit, [0])
-      }
+      })
+    })
+
+    test('concurrent overlapping groups on separate connections admit one whole group with no partial hold', async (t) => {
+      const main = await fixture(t)
+      await withPeer(main.dbPath, async (peer) => {
+        const attempts = [
+          { api: main, token: main.first, ids: ['C1', 'C2', 'C3'] },
+          { api: peer, token: main.second, ids: ['C5', 'C4', 'C3'] },
+        ]
+        const results = await Promise.all(
+          attempts.map(({ api, token, ids }) => api.reserve(token, ids, [201, 409])),
+        )
+        const winner = results.findIndex((result) => result.status === 'active')
+        assert.notEqual(winner, -1)
+        const loser = 1 - winner
+        assert.equal(results[loser].error.code, 'SEAT_UNAVAILABLE')
+        assert.equal(main.count('holds'), 1)
+        assert.equal(main.count('hold_seats'), 3)
+        const map = await attempts[loser].api.seats(attempts[loser].token)
+        for (const id of attempts[winner].ids) assert.equal(byId(map, id).status, 'held')
+        const free = attempts[loser].ids.filter((id) => id !== 'C3')
+        for (const id of free) assert.equal(byId(map, id).status, 'available')
+
+        const retry = await attempts[loser].api.reserve(attempts[loser].token, free)
+        const bookings = await Promise.all([
+          attempts[winner].api.pay(attempts[winner].token, results[winner]),
+          attempts[loser].api.pay(attempts[loser].token, retry),
+        ])
+        const sold = bookings.flatMap((booking) => booking.seats.map((s) => s.id))
+        assert.deepEqual(sold.sort(), ['C1', 'C2', 'C3', 'C4', 'C5'])
+        assert.equal(main.count('booking_seats'), 5)
+        assert.equal(main.count('payments'), 2)
+      })
+    })
+
+    test('an unpaid checkout survives restart and refresh without renewing the server deadline', async (t) => {
+      const { first, second, reserve, restart, advance, count } = await fixture(t)
+      const hold = await reserve(first, ['F4', 'F5'])
+      advance(FIVE_MINUTES - 45_000)
+      const restored = await restart()
+      const path = '/holds/' + hold.id
+      const current = await restored.request(path, first)
+      assert.equal(current.status, 'active')
+      assert.equal(current.expiresAt, hold.expiresAt)
+      assert.equal(current.expiresAt - current.serverTime, 45_000)
+      assert.deepEqual(current.seats, hold.seats)
+      assert.equal(current.total, hold.total)
+      await restored.reserve(second, ['F4'], 409)
+      advance(44_000)
+      const refreshed = await restored.request(path, first)
+      assert.equal(refreshed.expiresAt, hold.expiresAt)
+      assert.equal(refreshed.expiresAt - refreshed.serverTime, 1000)
+      advance(1000)
+      assert.equal((await restored.request(path, first)).status, 'expired')
+      await restored.pay(first, hold, 410)
+      await restored.reserve(second, ['F4', 'F5'])
+      assert.equal(count('payments'), 0)
+      assert.equal(count('bookings'), 0)
     })
 
     test('checkout rejects an expired hold at the exact deadline even with a forged timestamp', async (t) => {
@@ -285,11 +348,45 @@ if (isMainThread)
     })
 
     test('cancellation releases the full hold immediately', async (t) => {
-      const { first, second, reserve, pay, cancel } = await fixture(t)
+      const { first, second, reserve, pay, cancel, seats, count } = await fixture(t)
       const hold = await reserve(first, ['H2', 'H3'])
       assert.equal((await cancel(first, hold)).status, 'cancelled')
+      const replacement = await reserve(second, ['H2', 'H3'])
       await pay(first, hold, 409)
-      await reserve(second, ['H2', 'H3'])
+      await cancel(first, hold)
+      const map = await seats(second)
+      for (const id of ['H2', 'H3']) assert.equal(byId(map, id).holdId, replacement.id)
+      await pay(second, replacement)
+      assert.equal(count('payments'), 1)
+      assert.equal(count('booking_seats'), 2)
+    })
+
+    test('payment and cancellation racing from two tabs have one consistent outcome', async (t) => {
+      const main = await fixture(t)
+      const ids = ['D2', 'D3']
+      const hold = await main.reserve(main.first, ids)
+      await withPeer(main.dbPath, async (peer) => {
+        const sameUser = await peer.login(1)
+        const [payment, cancellation] = await Promise.all([
+          main.pay(main.first, hold, [200, 409]),
+          peer.cancel(sameUser, hold, [200, 409]),
+        ])
+        const paid = payment.paymentStatus === 'paid'
+        if (paid) {
+          assert.equal(cancellation.error.code, 'ALREADY_BOOKED')
+          assert.equal(payment.holdId, hold.id)
+        } else {
+          assert.equal(payment.error.code, 'HOLD_INACTIVE')
+          assert.equal(cancellation.status, 'cancelled')
+        }
+        const final = await main.request('/holds/' + hold.id, main.first)
+        assert.equal(final.status, paid ? 'confirmed' : 'cancelled')
+        assert.equal(main.count('payments'), paid ? 1 : 0)
+        assert.equal(main.count('bookings'), paid ? 1 : 0)
+        assert.equal(main.count('booking_seats'), paid ? ids.length : 0)
+        const map = await peer.seats(main.second)
+        for (const id of ids) assert.equal(byId(map, id).status, paid ? 'booked' : 'available')
+      })
     })
 
     test('a failed simulation makes no charge or booking and leaves checkout retryable', async (t) => {
@@ -401,15 +498,23 @@ if (isMainThread)
     })
 
     test('a restart restores booking history and keeps identical labels at other shows free', async (t) => {
-      const { first, reserve, pay, restart } = await fixture(t)
+      const { first, reserve, pay, restart, count } = await fixture(t)
       const hold = await reserve(first, ['G7'])
       const key = { idempotencyKey: randomUUID() }
       const original = await pay(first, hold, 200, key)
       const restored = await restart()
       const token = await restored.login(1)
+      assert.notEqual(token, first)
+      const revisited = await restored.request('/holds/' + hold.id, token)
+      assert.equal(revisited.status, 'confirmed')
+      assert.equal(revisited.bookingId, original.id)
       assert.deepEqual(await restored.request('/bookings', token), [original])
       assert.deepEqual(await restored.request('/bookings/' + original.id, token), original)
       assert.deepEqual(await restored.pay(token, hold, 200, key), original)
+      await restored.pay(token, hold, 409)
+      assert.equal(count('payments'), 1)
+      assert.equal(count('bookings'), 1)
+      assert.equal(count('booking_seats'), 1)
       await restored.reserve(token, ['G7'], 409)
       await restored.reserve(token, ['G7'], 201, { concertId: 'electric-horizon' })
     })

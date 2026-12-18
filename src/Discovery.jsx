@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   ArrowDown,
@@ -284,7 +284,13 @@ export function Discovery({ home = false }) {
   const { user, toast } = useSession()
   const { data: items, ...request } = useResource('/concerts')
   const [params, setParams] = useSearchParams()
+  const navigationType = useNavigationType()
   const [query, setQuery] = useState(params.get('q') || '')
+  useEffect(() => {
+    // Filter edits replace the URL asynchronously. Only sync external navigation
+    // so a late URL update cannot overwrite the next keystroke.
+    if (navigationType !== 'REPLACE') setQuery(params.get('q') || '')
+  }, [navigationType, params])
   const storageKey = 'soniq.saved.' + user.id
   const [saved, setSaved] = useState(() => {
     try {

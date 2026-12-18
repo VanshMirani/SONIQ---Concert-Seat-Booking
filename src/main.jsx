@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
@@ -201,8 +201,12 @@ function App() {
     switching.current = true
     try {
       const next = await startSession(person.id)
-      if (/^\/(checkout|bookings)\//.test(location.pathname)) navigate('/bookings', { replace: true })
-      setUser(next)
+      // Switch identity and leave the private route together. Otherwise the new
+      // user briefly mounts the previous user's checkout and requests its hold.
+      startTransition(() => {
+        if (/^\/(checkout|bookings)\//.test(location.pathname)) navigate('/bookings', { replace: true })
+        setUser(next)
+      })
       toast('Browsing as ' + next.name, 'success')
     } catch (err) {
       toast(err.message, 'error')

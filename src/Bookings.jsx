@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, Check, Download, Home, Ticket, TicketCheck, Tickets } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
@@ -58,17 +58,18 @@ function Confetti() {
 export function DigitalTicket() {
   const { id } = useParams()
   const location = useLocation()
+  const navigate = useNavigate()
   const { data: booking, ...request } = useResource('/bookings/' + encodeURIComponent(id))
   const celebrate = location.state?.success
-  const printed = useRef(false)
   useEffect(() => {
-    if (!booking || !location.state?.print || printed.current) return
+    if (!booking || !location.state?.print) return
     const timer = setTimeout(() => {
-      printed.current = true
+      // Consume the one-time download action so reload and Forward won't print again.
+      navigate(location.pathname, { replace: true })
       window.print()
     }, 450)
     return () => clearTimeout(timer)
-  }, [booking, location.state])
+  }, [booking, location.pathname, location.state, navigate])
   if (!booking) return <Loading {...request} />
   const { concert, seats, user } = booking
   return (
