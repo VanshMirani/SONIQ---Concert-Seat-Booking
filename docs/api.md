@@ -55,7 +55,7 @@ Successful account responses wrap the public profile as `{ user }`. The profile 
 | `PUT /favourites/:id` | Signed in | Saves a published concert and returns `{ saved: true }`. |
 | `DELETE /favourites/:id` | Signed in | Removes a saved concert and returns `{ saved: false }`. |
 
-Passwords must contain 12–128 characters including a letter and a digit. Names use 2–70 characters. An optional phone accepts 7–15 digits with an optional country prefix. Password recovery requires `SMTP_URL`, `MAIL_FROM` and `APP_ORIGIN`. The reset token is carried in the email link's URL fragment. Never log tokens, passwords or session cookies.
+Passwords must contain 12–128 characters including a letter and a digit. Names use 2–70 characters. An optional phone accepts 7–15 digits with an optional country prefix. Email delivery requires `SMTP_URL`, `MAIL_FROM` and `APP_ORIGIN`. In the [opt-in private development inbox](../README.md#test-password-recovery-on-a-private-mac), all valid addresses receive the same HTTP 202 with `{"ok":true,"delivery":"local"}` and no link. The reset token is carried in the email link's URL fragment. Never log tokens, passwords or session cookies.
 
 ## Reservation and checkout
 

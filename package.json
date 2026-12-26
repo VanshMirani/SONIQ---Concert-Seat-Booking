@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env dev.js",
+    "dev:recovery": "node --env-file-if-exists=.env dev.js --local-recovery",
+    "recovery:link": "node scripts/local-recovery.js",
     "start": "node --env-file-if-exists=.env server/index.js",
     "build": "vite build",
     "preview": "vite preview",

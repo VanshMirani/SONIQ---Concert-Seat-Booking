@@ -69,6 +69,16 @@ Open [the web app](http://127.0.0.1:5173/) or [the API health check](http://127.
 3. For competition testing use separate browser profiles or an incognito window. Ordinary tabs share a secure account session.
 4. To bootstrap staff, verify account ownership independently, then look up the numeric user ID in the intended database. Run `npm run db:role -- 42 admin` or `npm run db:role -- 42 validator` with the correct ID in place of 42. Promotion revokes sessions and unused reset links. Sign in again and open the account menu. Administrators can subsequently manage roles at `/admin/users`.
 
+### Test password recovery on a private Mac
+
+With your local PostgreSQL `DATABASE_URL` set, start the app with `npm run dev:recovery` in place of `npm run dev`. This is an explicit local-only delivery option. Keep SMTP settings empty. Use a private development database with test accounts.
+
+1. Open [Forgot password](http://127.0.0.1:5173/forgot-password) and submit a registered test account’s email. Both known and unknown addresses show the same message.
+2. From a second private terminal in the same checkout, run `npm run recovery:link`. Enter the same email at the prompt. Open the displayed link privately. Do not share or record it.
+3. Set a new password, then sign in again. Completing a reset changes the account password and revokes all of its sessions. A link expires 20 minutes after the request. A newer request replaces the previous link.
+
+Only the local OS account running the app can access this inbox. It can retrieve links for **any** eligible account in that test database, so never use this mode on a shared or production service. Links are held in memory, collected once through a private Unix socket and never returned by the HTTP API. Restarting the server clears uncollected messages. To turn off local delivery, stop the development process and start it with `npm run dev`. For email delivery, configure the three mail and origin settings below and use normal startup.
+
 ### Configuration
 
 | Environment name | Use |
@@ -78,7 +88,7 @@ Open [the web app](http://127.0.0.1:5173/) or [the API health check](http://127.
 | `TEST_DATABASE_URL` | Optional dedicated disposable test database, separate from the application. |
 | `PORT` | Express port, default 3001. Render supplies its own port. |
 | `APP_ORIGIN` | Required HTTPS site origin in production. Leave blank for ordinary local development, or use the exact local browser origin for local email recovery. |
-| `SMTP_URL`, `MAIL_FROM` | SMTP transport and verified sender for password recovery. Without these and the origin, recovery returns an explicit 503. |
+| `SMTP_URL`, `MAIL_FROM` | SMTP transport and verified sender for password recovery. Outside local test mode, missing mail or origin settings return an explicit 503. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Leave all three blank for the simulator. Supply all three from an authorized Test Mode account for provider testing. A partial configuration or live key ID fails startup. |
 | `NODE_ENV`, `RENDER` | Production uses `NODE_ENV=production`. Render supplies `RENDER=true`, enabling the hosted listener and proxy settings. |
 
@@ -157,15 +167,19 @@ npm run test:browser
 git diff --check
 ```
 
-`npm test` starts a private PostgreSQL cluster on a Unix socket using `initdb` and `pg_ctl` unless `TEST_DATABASE_URL` is set. Run it without root privileges. Each case uses an isolated schema. The browser suite builds production assets, launches installed Google Chrome through Playwright and serves Express on a loopback port. Browser fixtures use a January 2027 test clock, disposable accounts and isolated data. They never use configured mail or payment services.
+`npm test` starts a private PostgreSQL cluster on a Unix socket using `initdb` and `pg_ctl` unless `TEST_DATABASE_URL` is set. Run it without root privileges. Each database test uses an isolated schema. The browser suite builds production assets, launches installed Google Chrome through Playwright and serves Express on a loopback port. Browser fixtures use a January 2027 test clock, disposable accounts and isolated data. They never use configured mail or payment services.
 
-| Check | Verified locally |
+The current suite contains **68 Node tests**. All 10 database-free checks passed, including five new checks for recovery configuration and startup cleanup. The full rerun is pending because PostgreSQL could not allocate shared memory in the test environment. See the [verification report](docs/verification.md) for details.
+
+| Check | Previously recorded local results |
 | --- | --- |
-| Node suite | **60 passed, 0 failed, 0 skipped**. Includes the original 24 booking cases, 20 concurrent claims across two pools, overlapping seat groups, account and role tests, rollback, expiry, migration, signature verification, refunds, seat suggestions and the Vite proxy. |
+| Node suite | **63 passed, 0 failed, 0 skipped**. Includes the original 24 booking cases, 20 concurrent claims across two pools, overlapping seat groups, account and role tests, local password recovery, rollback, expiry, migration, signature verification, refunds, seat suggestions and the Vite proxy. |
 | Customer browser | Guest selection through signup, logout and login, filters, favourites, two independent sessions, one winner, countdown refresh, failed payment then retry, cancellation and immediate resale. |
 | Admin browser | Interactive charts, event creation and editing, pricing, publishing and archiving, durable poster bytes and staff login after server restart, mobile admin routes. |
 | Tickets and layout | Real WebGL and fallback, QR decoding using a simulated camera, duplicate rejection, a two-page PDF for two tickets, checks from 320 to 1920 pixels. |
 | Provider browser | Local reset mail capture, replacement password, simulated Checkout script, signed pending callback, reload, captured webhook replay, ticket and refund. No external account was exercised. |
+
+In a separate manual test with an isolated local PostgreSQL database, the recipient confirmed that the password reset email arrived through Gmail SMTP. The automated tests capture reset links locally. Delivery from Render still needs verification.
 
 Run `npm run screenshots` to regenerate the gallery. With an H.264-capable FFmpeg on PATH or specified by `FFMPEG`, `npm run demo` records the local app into [SONIQ_Project_Demo.mp4](docs/SONIQ_Project_Demo.mp4). The recorder adds cursor motion and short captions. The video is silent.
 
@@ -176,7 +190,7 @@ Run `npm run screenshots` to regenerate the gallery. With an H.264-capable FFmpe
 3. Configure the private environment, use Node 24.19.0 and set the Render build command to `npm ci --include=dev && npm run build`. Start with `npm start` and check `/api/health`. Startup applies outstanding migrations. Run isolated tests in CI separately. The old SQLite build command is unsuitable for this branch.
 4. Verify deep links, customer and staff sessions, uploaded posters after restart, password delivery and actual Test Mode callbacks on an approved staging deployment before switching public traffic. Keep the old release available for rollback and reconcile writes before cutover.
 
-**Current limits.** The public site has not been migrated. Hosted Razorpay Test Mode, real SMTP delivery, managed database recovery and physical camera behaviour remain unverified. The app validates email format but does not prove mailbox ownership at signup. Staff must verify identity before granting access. Shows in the seed data have fixed 2027 dates. The seat map models up to 26 rows of 24 seats. Polling can be briefly stale. Rate limits are per process and background jobs run only while the web process is awake. For larger deployments, add shared rate limiting, dedicated workers, earlier admission windows, mailbox verification, provider monitoring and tested disaster recovery.
+**Current limits.** The public site has not been migrated. Hosted Razorpay Test Mode, email delivery from Render, managed database recovery and physical camera behaviour remain unverified. The app validates email format but does not prove mailbox ownership at signup. Staff must verify identity before granting access. Shows in the seed data have fixed 2027 dates. The seat map models up to 26 rows of 24 seats. Polling can be briefly stale. Rate limits are per process and background jobs run only while the web process is awake. For larger deployments, add shared rate limiting, dedicated workers, earlier admission windows, mailbox verification, provider monitoring and tested disaster recovery.
 
 ## Design note for 50,000 seats and 500,000 visitors in ten minutes
 

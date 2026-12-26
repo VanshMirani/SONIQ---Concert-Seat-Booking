@@ -215,7 +215,7 @@ export function registerAuth(api, { pool, now, sendReset, secure }) {
       return true
     })
     // Same HTTP response for unknown addresses and delivery failures.
-    res.status(202).json({ ok: true })
+    res.status(202).json(sendReset.localOnly ? { ok: true, delivery: 'local' } : { ok: true })
     if (saved) {
       try {
         await sendReset({ email, token })

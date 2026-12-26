@@ -53,7 +53,11 @@ export function Account({ page }) {
     try {
       const result = await api('/auth/' + page, { method: 'POST', body: fields })
       if (forgot)
-        setNotice('If this email is registered, a reset link will arrive shortly. It expires in 20 minutes.')
+        setNotice(
+          result.delivery === 'local'
+            ? 'Local test mode. If this email is registered, run npm run recovery:link in a private terminal in the SONIQ folder. The link expires in 20 minutes. No email was sent.'
+            : 'If this email is registered, a reset link will arrive shortly. It expires in 20 minutes.',
+        )
       else if (reset)
         startTransition(() => {
           updateUser(null)

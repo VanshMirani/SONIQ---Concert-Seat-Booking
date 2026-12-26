@@ -8,7 +8,7 @@
 
 | Area | Locally verified | Outstanding external verification |
 | --- | --- | --- |
-| Accounts | Signup, duplicate protection, Argon2id, sign-in, session rotation, logout, profile changes, role and ownership checks, password recovery with a local mail capture | SMTP delivery and sender reputation |
+| Accounts | Signup, duplicate protection, Argon2id, sign-in, session rotation, logout, profile changes, role and ownership checks, automated reset link capture and a manual Gmail SMTP delivery test | Email delivery from Render and sender reputation |
 | Discovery | Guest access, fictional shows, saved concerts, search, filters, sorting, event details and visibility after publishing | Third-party map directions and calendar account actions |
 | Seating | Live updates, group budget and aisle checks, zoom, seat states, keyboard navigation support, 3D comparisons and CSS fallback | Real venue geometry and physical devices |
 | Checkout | Five-minute hold, conflict handling, expiration, refresh recovery, simulation failure and retry, payment reference and history | No real-money transactions supported |
@@ -18,11 +18,23 @@
 | Persistence | Idempotent PostgreSQL migrations and seed, SQLite fixture import and rollback, independent pools, sessions, paid tickets and poster bytes after restart | Authorized legacy snapshot, managed PostgreSQL, restore drill and deployment |
 | Presentation | 27 actual screenshots and a silent 76-second H.264 recording, 1920 × 1080, 24 fps | Public deployment of this version |
 
+## Password recovery delivery
+
+The recipient confirmed receipt of a password reset email through Gmail SMTP in a manual test using an isolated local PostgreSQL database. Automated tests use a local inbox or a mock delivery handler. Delivery from Render remains unverified.
+
 ## Tests and reproducibility
+
+### Current checks
+
+The suite now contains **68 Node tests**. All **10 database-free tests passed**. Five new tests cover safe handling of invalid connection URLs, inbox permissions and ownership, application initialization errors, HTTP port conflicts and Vite startup failures. The tests simulate listener errors and verify that a retry can start and close cleanly.
+
+The full rerun stopped before the first test because the operating system denied PostgreSQL shared memory allocation. It also denied a separate Unix socket bind check. Rerun the complete suite and browser workflows in an environment that permits private PostgreSQL clusters and local sockets.
+
+### Previous full run
 
 Node 24.19.0 and PostgreSQL 15.19 were used on macOS. A clean working copy installed the locked dependencies with `npm ci --offline` using the available npm cache. The normal [installation commands](../README.md#run-locally) use `npm ci`. The development proxy and built server both served a deep link, six shows, a healthy API and the same signed-in test account across restart. The local seed added 720 seats, then added no duplicates on a second run.
 
-| `npm test` group | Passed |
+| `npm test` group | Passed in the previous local run |
 | --- | ---: |
 | [Original booking scenarios adapted to PostgreSQL](../test/booking.test.js) | 24 |
 | [Authentication and session controls](../test/auth.test.js) | 11 |
@@ -31,13 +43,14 @@ Node 24.19.0 and PostgreSQL 15.19 were used on macOS. A clean working copy insta
 | [Migrations and import](../test/migration.test.js) | 3 |
 | [Adjacent-seat finder](../test/finder.test.js) | 3 |
 | [Vite origin handling](../test/dev-proxy.test.js) | 1 |
-| **Total** | **60** |
+| [Local password recovery](../test/local-recovery.test.js) | 3 |
+| **Total** | **63** |
 
 No Node tests failed, were skipped or were cancelled. The seat race issued 20 simultaneous claims through two independent HTTP servers and PostgreSQL pools. Exactly one claim succeeded. Overlapping groups committed all or none. Interleaved admission and cancellation could not both win. The database rejected a second active ticket for a sold seat.
 
 ### Browser and build checks
 
-The four Chrome workflows are separate from the 60 Node tests. Run `npm run test:browser` for the production bundle and private PostgreSQL fixtures.
+The four Chrome workflows run separately from the Node suite. Run `npm run test:browser` for the production bundle and private PostgreSQL fixtures.
 
 - [Customer](../scripts/customer-browser.js) uses independent cookie jars, holds both submissions until both customers are ready, then forwards real HTTP requests. It checks one 201 and one 409, the original checkout expiry, simulated failure and retry, refreshed ticket history, cancellation and resale.
 - [Administration](../scripts/admin-browser.js) exercises chart controls, creates and publishes an event, confirms its guest listing, restarts the app, compares the uploaded poster byte for byte and checks eight administrative views at 360 px.
