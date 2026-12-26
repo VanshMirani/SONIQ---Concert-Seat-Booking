@@ -6,11 +6,21 @@ export default function Stage({ seat }) {
   const root = useRef(null)
   const view = useRef({ target: new THREE.Vector3(), refresh: null })
   const preview = Boolean(seat)
-  const row = preview ? seat.row.charCodeAt(0) - 65 : 0
-  const side = preview ? (seat.number - 6.5) / 5.5 : 0
+  // Keep the perspective within the correct tier even for a custom seating plan.
+  const [front, back] = { VIP: [0, 1], Premium: [2, 4], Gold: [5, 7], Silver: [8, 9] }[seat?.category] || [
+    0, 0,
+  ]
+  const rows = seat?.sectionRows || []
+  const row = front + (back - front) * (rows.length > 1 ? rows.indexOf(seat.row) / (rows.length - 1) : 0.5)
+  const width = seat?.rowWidth || 12
+  const side = preview && width > 1 ? (2 * (seat.number - 1)) / (width - 1) - 1 : 0
   // The seat snapshot changes on every poll. Only move when its coordinates change.
   useEffect(() => {
-    view.current.target.set(side * 8.5, 2.35 + row * 0.42, 18.5 + row * 1.65)
+    view.current.target.set(
+      side * (8.5 + row * 0.14),
+      2.35 + row * 0.42,
+      18.5 + row * 1.65 - side * side * 0.55,
+    )
     view.current.refresh?.()
   }, [row, side])
 
@@ -440,9 +450,11 @@ function lighting(scene, time, noise) {
   return (t) => {
     beams.forEach(({ laser, angle, swing }, i) => {
       laser.rotation.z = angle + swing * Math.sin(0.67 * t + angle * 1.4 + i * 0.09)
-      laser.rotation.x = 0.14 * Math.sin(0.52 * t + angle)
+      laser.rotation.x = 0.18 * Math.sin(0.52 * t + angle)
     })
-    glows.forEach(({ lamp, size }, i) => lamp.scale.setScalar(size * (1 + 0.12 * Math.sin(t * 2 + i))))
+    glows.forEach(({ lamp, size }, i) =>
+      lamp.scale.setScalar(size * (1 + 0.11 * Math.sin(t * 2 + i) + 0.08 * Math.cos(t * 1.4 - i * 0.7))),
+    )
   }
 }
 

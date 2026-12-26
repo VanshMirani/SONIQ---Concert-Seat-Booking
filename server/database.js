@@ -1,148 +1,158 @@
-import { mkdirSync, readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { seedConcerts } from './seed.js'
 
-const defaultPath = fileURLToPath(new URL('../data/soniq.sqlite', import.meta.url))
-const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')
+export const defaultPath = fileURLToPath(new URL('../data/soniq-demo.sqlite', import.meta.url))
+const applicationId = 0x534e4951 // SNIQ. Never upgrade a different SQLite file in place.
+const booleans = new Set(['disabled', 'featured', 'trending', 'layoutLocked', 'hasBookings', 'legacy'])
+const queues = new Map()
 
-const users = [
-  [1, 'Vansh Mirani', 'vansh@soniq.example', '+91 ••••• ••271'],
-  [2, 'Richa Rupareliya', 'richa@soniq.example', '+91 ••••• ••538'],
-  [3, 'Rajveer Gill', 'rajveer@soniq.example', '+91 ••••• ••649'],
-]
+// DatabaseSync blocks the event loop while waiting for a lock. Queue operations on
+// the same file, including other handles, so an awaiting writer can always finish.
+function enqueue(key, work) {
+  const result = (queues.get(key) ?? Promise.resolve()).then(work)
+  const finish = () => {
+    if (queues.get(key) === tail) queues.delete(key)
+  }
+  const tail = result.then(finish, finish)
+  queues.set(key, tail)
+  return result
+}
 
-const concerts = [
-  [
-    'neon-nights',
-    'Neon Nights',
-    'Nova Vale',
-    '2027-02-27T19:00',
-    'Ahmedabad',
-    'GIFT City Grounds',
-    150,
-    'Electronic',
-    1,
-    'Nova Vale brings a wall of modular synths to Ahmedabad for one night under the stars. The set builds from slow, shimmering loops into a full live electronic show, with a canopy of lasers moving in time with the crowd.',
-  ],
-  [
-    'electric-horizon',
-    'Electric Horizon',
-    'Atlas Nine',
-    '2027-03-13T18:30',
-    'Mumbai',
-    'Jio World Garden',
-    180,
-    'EDM',
-    1,
-    'Catch the last of the Mumbai sun with Atlas Nine. The duo opens with a sunset house set before switching to the soaring melodies and festival drops of their new live show.',
-  ],
-  [
-    'midnight-frequencies',
-    'Midnight Frequencies',
-    'Mira Sol',
-    '2027-03-20T20:00',
-    'New Delhi',
-    'The Piano Man',
-    120,
-    'R&B',
-    1,
-    'Mira Sol takes the stage with a four-piece band for an intimate evening of velvet vocals and deep grooves. Hear stripped-back versions of her early singles alongside unreleased songs from her next record.',
-  ],
-  [
-    'bass-republic',
-    'Bass Republic',
-    'District 808',
-    '2027-04-03T19:30',
-    'Bengaluru',
-    'NICE Grounds',
-    165,
-    'Hip-Hop',
-    0,
-    'Bengaluru’s District 808 brings its underground cyphers out into the open. Expect a rotating cast of MCs, live beatmaking and a closing freestyle built from audience requests.',
-  ],
-  [
-    'echoes-unplugged',
-    'Echoes Unplugged',
-    'Aara Sen',
-    '2027-04-17T18:00',
-    'Hyderabad',
-    'Shilparamam',
-    105,
-    'Acoustic',
-    0,
-    'Join Aara Sen for an acoustic evening in the gardens of Shilparamam. A small string ensemble accompanies her fingerpicked guitar as she shares the stories behind her most personal songs.',
-  ],
-  [
-    'beyond-the-sound',
-    'Beyond The Sound',
-    'The Static Lines',
-    '2027-05-01T19:00',
-    'Pune',
-    'Mahalaxmi Lawns',
-    135,
-    'Indie Rock',
-    0,
-    'The Static Lines close their India tour on the lawns in Pune. Sing along to jangling guitar anthems, hear the new album live and stay for an encore picked by the crowd.',
-  ],
-]
+function rowValues(record) {
+  const row = { ...record }
+  for (const [key, value] of Object.entries(row)) {
+    if (booleans.has(key) && value !== null) row[key] = Boolean(value)
+    if (value instanceof Uint8Array) row[key] = Buffer.from(value)
+  }
+  return row
+}
 
-const sections = [
-  ['AB', 'VIP', 499900],
-  ['CDE', 'Premium', 299900],
-  ['FGH', 'Gold', 199900],
-  ['IJ', 'Silver', 99900],
-]
+// SQLite accepts $1, $2, ... as named parameters. Keep repeated and out-of-order
+// bindings intact without interpolating values or rewriting SQL at runtime.
+function query(db, sql, values = []) {
+  const statement = db.prepare(sql)
+  const parameters = {}
+  values.forEach((value, index) => {
+    parameters['$' + (index + 1)] = typeof value === 'boolean' ? Number(value) : (value ?? null)
+  })
+  if (statement.columns().length) {
+    const rows = statement.all(parameters).map(rowValues)
+    return { rows, rowCount: rows.length }
+  }
+  return { rows: [], rowCount: statement.run(parameters).changes }
+}
 
-function seed(db) {
-  const addUser = db.prepare(
-    'INSERT INTO users (id, name, email, phone) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
+export function sqlitePath(filename) {
+  if (filename === ':memory:') return filename
+  if (
+    typeof filename !== 'string' ||
+    !filename.endsWith('.sqlite') ||
+    /^[a-z][\w+.-]*:/i.test(filename.trim()) ||
+    filename.startsWith('//') ||
+    filename.includes('\0') ||
+    filename.includes('\\')
   )
-  for (const user of users) addUser.run(...user)
-  const addConcert = db.prepare(`
-    INSERT INTO concerts (id, name, performer, starts_at, city, venue, duration_minutes, genre, featured, description, artwork)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-  const addSeat = db.prepare(`
-    INSERT INTO seats (concert_id, id, row, number, category, price)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(concert_id, id) DO NOTHING`)
-
-  for (const [id, name, performer, start, ...details] of concerts) {
-    addConcert.run(id, name, performer, Date.parse(start + ':00+05:30'), ...details, '/art/' + id + '.webp')
-    for (const [rows, category, price] of sections) {
-      for (const row of rows) {
-        for (let number = 1; number <= 12; number++) {
-          addSeat.run(id, row + number, row, number, category, price)
-        }
-      }
-    }
+    throw new Error('Use a local .sqlite file path.')
+  const path = resolve(filename)
+  for (const directory of ['public', 'dist']) {
+    const root = fileURLToPath(new URL('../' + directory + '/', import.meta.url))
+    if (path.startsWith(root)) throw new Error('Keep the database outside publicly served directories.')
   }
+  return path
 }
 
-// DatabaseSync callbacks must stay synchronous. Never hold the writer lock over I/O.
-export function transaction(db, write, callback) {
-  db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN')
+export function openDatabase(filename = process.env.SQLITE_PATH || defaultPath) {
+  const path = sqlitePath(filename)
+  const memory = path === ':memory:'
+  if (!memory) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(path, { allowExtension: false, enableForeignKeyConstraints: true })
+  let key
   try {
-    const result = callback()
-    db.exec('COMMIT')
-    return result
-  } catch (error) {
-    if (db.isTransaction !== false) db.exec('ROLLBACK')
-    throw error
-  }
-}
-
-export function openDatabase(path = defaultPath) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-  const db = new DatabaseSync(path)
-  try {
-    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
-    transaction(db, true, () => {
-      db.exec(schema)
-      seed(db)
-    })
-    return db
+    key = memory ? Symbol() : realpathSync(path)
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
+    const id = db.prepare('PRAGMA application_id').get().application_id
+    if (id !== applicationId && (id !== 0 || db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()))
+      throw new Error('Refusing an unrecognized SQLite database. Import a legacy snapshot into a fresh file.')
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
+    db.function('soniq_ticket', { directOnly: true }, () => randomUUID())
+    db.function(
+      'soniq_lower',
+      { deterministic: true, directOnly: true },
+      (text) => text?.toLowerCase() ?? null,
+    )
   } catch (error) {
     db.close()
     throw error
   }
+
+  let closing
+  const run = (work) => (closing ? Promise.reject(new Error('Database is closing.')) : enqueue(key, work))
+  return {
+    filename: memory ? path : key,
+    get ending() {
+      return Boolean(closing)
+    },
+    end() {
+      return (closing ??= enqueue(key, () => db.close()))
+    },
+    query: (sql, values) => run(() => query(db, sql, values)),
+    transaction(work) {
+      return run(async () => {
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const result = await work({
+            query: async (sql, values) => query(db, sql, values),
+            exec: (sql) => db.exec(sql),
+          })
+          db.exec('COMMIT')
+          return result
+        } catch (error) {
+          if (db.isTransaction) db.exec('ROLLBACK')
+          throw error
+        }
+      })
+    },
+  }
+}
+
+export function transaction(pool, work) {
+  return pool.transaction(work)
+}
+
+const migrations = ['schema.sql', 'commerce.sql']
+export async function migrate(pool) {
+  return transaction(pool, async (client) => {
+    client.exec(`PRAGMA application_id=${applicationId};
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) STRICT`)
+    const applied = await client.query('SELECT version, checksum FROM schema_migrations')
+    const pending = []
+    for (const version of migrations) {
+      const sql = readFileSync(new URL(version, import.meta.url), 'utf8')
+      const checksum = createHash('sha256').update(sql.replaceAll('\r\n', '\n')).digest('hex')
+      const previous = applied.rows.find((row) => row.version === version)
+      if (previous) {
+        if (previous.checksum !== checksum) throw new Error('Migration checksum mismatch for ' + version)
+        continue
+      }
+      client.exec(sql)
+      await client.query('INSERT INTO schema_migrations(version, checksum) VALUES ($1,$2)', [
+        version,
+        checksum,
+      ])
+      pending.push(version)
+    }
+    return pending
+  })
+}
+
+export function seed(pool) {
+  return transaction(pool, seedConcerts)
 }

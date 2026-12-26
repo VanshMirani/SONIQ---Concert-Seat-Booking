@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
+  WandSparkles,
   ArrowRight,
   ChevronUp,
   CircleAlert,
@@ -18,6 +19,7 @@ import {
 import { api, eventDate, eventTime, Loading, money, useSession } from './shared.jsx'
 import SeatPreview from './SeatPreview.jsx'
 import './seats.css'
+import { bankLengths, findBlock } from './seat-finder.js'
 
 const seatStates = {
   available: 'Available',
@@ -132,7 +134,7 @@ function Stage() {
   )
 }
 
-function Seat({ seat, selected, busy, onChoose, tabStop, onFocus }) {
+function Seat({ seat, selected, busy, onChoose, tabStop, onFocus, column }) {
   const state = selected ? 'selected' : seat.status
   const blocked = state === 'held' || state === 'booked'
   const description = `${seat.id} · ${money(seat.price)}`
@@ -140,6 +142,7 @@ function Seat({ seat, selected, busy, onChoose, tabStop, onFocus }) {
     <button
       type="button"
       className={`sm-seat sm-${state}`}
+      style={{ gridColumn: column }}
       disabled={blocked || busy}
       tabIndex={tabStop ? 0 : -1}
       onFocus={() => onFocus(seat.id)}
@@ -158,7 +161,58 @@ function Seat({ seat, selected, busy, onChoose, tabStop, onFocus }) {
   )
 }
 
+function SeatFinder({ seats, busy, select }) {
+  const [error, setError] = useState('')
+  function find(event) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const budget = data.get('budget')
+    const ids = findBlock(seats, Number(data.get('quantity')), budget ? Number(budget) * 100 : Infinity)
+    setError(ids.length ? '' : 'No matching seats together. Try a smaller group or a larger budget.')
+    if (ids.length) select(ids)
+  }
+  return (
+    <details className="sm-finder">
+      <summary>
+        <WandSparkles size={17} /> Find adjacent seats
+      </summary>
+      <form onSubmit={find}>
+        <label>
+          Group size
+          <select name="quantity" defaultValue="2">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Group budget (₹)
+          <input name="budget" type="number" min="1" max="99999999" placeholder="Any amount" />
+        </label>
+        <button className="btn btn-outline" disabled={busy}>
+          Find seats
+        </button>
+      </form>
+      <p role="status">
+        {error || 'Includes fees. A match replaces the current selection and never crosses an aisle.'}
+      </p>
+    </details>
+  )
+}
 function Venue({ seats, selection, busy, onChoose, zoom }) {
+  const drag = useRef(null)
+  const largest = Math.max(...[...Map.groupBy(seats, (s) => s.row).values()].map((row) => row.length))
+  function pan(e) {
+    const d = drag.current
+    if (!d || !e.buttons) return
+    if (!d.moved && Math.abs(e.clientX - d.x) > 6) {
+      d.moved = true
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    if (d.moved) e.currentTarget.scrollLeft = d.left + d.x - e.clientX
+  }
   const viewport = useRef(null)
   const lastZoom = useRef(1)
   const [cursor, setCursor] = useState(null)
@@ -168,13 +222,28 @@ function Venue({ seats, selection, busy, onChoose, zoom }) {
     // Keep the same part of the venue in view as the diagram grows or shrinks.
     const el = viewport.current
     const center = el.clientWidth / 2
-    el.scrollLeft = ((el.scrollLeft + center) * zoom) / lastZoom.current - center
+    const target = ((el.scrollLeft + center) * zoom) / lastZoom.current - center
+    const adjust = () => {
+      el.scrollLeft = target
+    }
+    adjust()
     lastZoom.current = zoom
+    // As CSS widens the scroll area, the browser initially clamps scrollLeft.
+    // Complete the same pan after the transition reaches the new width.
+    el.addEventListener('transitionend', adjustZoom)
+    function adjustZoom(event) {
+      if (event.target.classList.contains('sm-diagram') && event.propertyName === 'width') {
+        adjust()
+        el.removeEventListener('transitionend', adjustZoom)
+      }
+    }
+    return () => el.removeEventListener('transitionend', adjustZoom)
   }, [zoom])
 
   // Keep all 120 seats reachable without trapping keyboard users in 120 tab stops.
   function moveFocus(e) {
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -12, ArrowDown: 12 }[e.key]
+    const width = e.target.closest('.sm-row')?.querySelectorAll('button').length
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[e.key]
     if (!step || e.altKey || e.metaKey || e.ctrlKey) return
     const buttons = [...viewport.current.querySelectorAll('.sm-seat')]
     const current = buttons.indexOf(e.target)
@@ -205,31 +274,64 @@ function Venue({ seats, selection, busy, onChoose, zoom }) {
         role="group"
         aria-label="Use the arrow keys to move between seats"
         onKeyDown={moveFocus}
+        onPointerDown={(e) => {
+          drag.current =
+            e.pointerType === 'mouse' && viewport.current.scrollWidth > viewport.current.clientWidth
+              ? { x: e.clientX, left: e.currentTarget.scrollLeft }
+              : null
+        }}
+        onPointerMove={pan}
+        onClickCapture={(e) => {
+          if (drag.current?.moved && e.detail) {
+            e.preventDefault()
+            e.stopPropagation()
+          }
+          drag.current = null
+        }}
       >
-        <div className="sm-diagram" style={{ '--sm-scale': zoom }}>
+        <div
+          className="sm-diagram"
+          style={{
+            '--sm-scale': zoom,
+            '--sm-row-width': Math.max(660, largest * 26 + 62) + 'px',
+            minWidth: largest > 12 ? (largest * 26 + 62) * zoom : undefined,
+          }}
+        >
           <Stage />
           {tiers.map(([category, seats]) => (
             <div className="sm-tier" role="group" aria-label={category} key={category}>
               <h2>
                 <strong>{category}</strong> <span>{money(seats[0].price)}</span>
               </h2>
-              {groupedSeats(seats, 'row').map(([row, rowSeats]) => (
-                <div className="sm-row" key={row} role="group" aria-label={`Row ${row}`}>
-                  <span>{row}</span>
-                  {rowSeats.map((seat) => (
-                    <Seat
-                      key={seat.id}
-                      seat={seat}
-                      selected={selection.includes(seat.id)}
-                      tabStop={seat === tabStop}
-                      onFocus={setCursor}
-                      busy={busy}
-                      onChoose={onChoose}
-                    />
-                  ))}
-                  <span aria-hidden="true">{row}</span>
-                </div>
-              ))}
+              {groupedSeats(seats, 'row').map(([row, rowSeats]) => {
+                const blocks = bankLengths(rowSeats.length)
+                const columns = blocks.map((n) => 'repeat(' + n + ',minmax(0,1fr))').join(' .85fr ')
+                const breaks = blocks.length === 1 ? [] : [blocks[0], blocks[0] + blocks[1]]
+                return (
+                  <div
+                    className="sm-row"
+                    style={{ gridTemplateColumns: '.74fr ' + columns + ' .74fr' }}
+                    key={row}
+                    role="group"
+                    aria-label={`Row ${row}`}
+                  >
+                    <span>{row}</span>
+                    {rowSeats.map((seat, i) => (
+                      <Seat
+                        key={seat.id}
+                        column={2 + i + breaks.filter((n) => i >= n).length}
+                        seat={seat}
+                        selected={selection.includes(seat.id)}
+                        tabStop={seat === tabStop}
+                        onFocus={setCursor}
+                        busy={busy}
+                        onChoose={onChoose}
+                      />
+                    ))}
+                    <span aria-hidden="true">{row}</span>
+                  </div>
+                )
+              })}
             </div>
           ))}
         </div>
@@ -324,8 +426,9 @@ function Summary({ concert, chosen, subtotal, fee, busy, remove, submit, close }
 
 function SeatPicker({ id }) {
   const navigate = useNavigate()
-  const { toast, seatNotice } = useSession()
-  const [{ snapshot, selection, notice }, setMap] = useState({ selection: [] })
+  const { user, toast, seatNotice } = useSession()
+  const location = useLocation()
+  const [{ snapshot, selection, notice }, setMap] = useState({ selection: location.state?.seats || [] })
   const [busy, setBusy] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [error, setError] = useState(null)
@@ -353,7 +456,7 @@ function SeatPicker({ id }) {
         setError(err)
         if ([401, 404].includes(err.status)) return
       }
-      timer = setTimeout(poll, 2500)
+      timer = setTimeout(poll, document.hidden ? 6000 : 1800)
     }
     poll()
     return () => {
@@ -362,7 +465,7 @@ function SeatPicker({ id }) {
     }
   }, [busy, id, retry])
 
-  if (!snapshot)
+  if (!snapshot || error?.status === 404)
     return (
       <Loading
         error={error}
@@ -377,7 +480,13 @@ function SeatPicker({ id }) {
   }
 
   const { concert, seats } = snapshot
-  const chosen = seats.filter((s) => selection.includes(s.id))
+  const chosen = seats
+    .filter((s) => selection.includes(s.id))
+    .map((s) => ({
+      ...s,
+      rowWidth: seats.filter((item) => item.row === s.row).length,
+      sectionRows: [...new Set(seats.filter((item) => item.category === s.category).map((item) => item.row))],
+    }))
   const holds = groupedSeats(
     seats.filter((s) => s.status === 'mine'),
     'holdId',
@@ -403,6 +512,7 @@ function SeatPicker({ id }) {
 
   async function reserve() {
     if (request.current || !selection.length) return
+    if (!user) return navigate('/login', { state: { from: location.pathname, seats: selection } })
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
@@ -438,7 +548,7 @@ function SeatPicker({ id }) {
         </>
       ) : (
         <>
-          Continue to Payment <ArrowRight size={17} />
+          {user ? 'Continue to Payment' : 'Sign in to reserve'} <ArrowRight size={17} />
         </>
       )}
     </button>
@@ -493,7 +603,19 @@ function SeatPicker({ id }) {
       ))}
 
       <div className="sm-layout">
-        <Venue seats={seats} selection={selection} busy={busy} onChoose={choose} zoom={zoom} />
+        <div className="sm-map-column">
+          <SeatFinder
+            seats={seats}
+            busy={busy}
+            select={(ids) => {
+              setMap((prev) => ({ ...prev, selection: ids, notice: '' }))
+              document
+                .querySelector('.sm-seat[aria-label^="' + ids[0] + ' "]')
+                ?.scrollIntoView({ block: 'nearest', inline: 'center' })
+            }}
+          />
+          <Venue seats={seats} selection={selection} busy={busy} onChoose={choose} zoom={zoom} />
+        </div>
         <aside className="sm-desktop-summary">
           <Summary {...order} />
         </aside>

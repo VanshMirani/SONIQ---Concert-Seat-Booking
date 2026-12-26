@@ -1121,3 +1121,103 @@ footer .logo img {
     font-size: 21px;
   }
 }
+
+.filter-field input[type='date'] {
+  background: transparent;
+  color: inherit;
+  color-scheme: dark;
+  border: 0;
+  padding: 0 12px;
+  height: 46px;
+  width: 100%;
+  min-width: 0;
+}
+.filters button[aria-pressed='true'] {
+  background: #8b5cf623;
+  color: #ddd0ff;
+}
+.event-links {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.hot-list {
+  padding-bottom: 56px;
+}
+.hot-list > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+.hot-list a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  transition: border-color 0.25s;
+  font-weight: 600;
+}
+.hot-list a:hover {
+  border-color: var(--accent);
+}
+.hot-list b {
+  color: var(--accent);
+  font-size: 20px;
+}
+.hot-list img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.hot-list small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  font-size: 12px;
+}
+.hot-list svg {
+  margin-left: auto;
+  width: 17px;
+  flex-shrink: 0;
+}
+.hero h1.extended {
+  font-size: clamp(34px, 4.2vw, 74px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.hero h1,
+.detail-hero h1,
+.concert-card h3,
+.hot-list span {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) {
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .filters .search-field {
+    grid-column: span 2;
+  }
+  .filters select,
+  .filters input {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .filters button.filter-field {
+    justify-content: center;
+  }
+  .filters .text-link {
+    justify-self: end;
+  }
+  .filters .result-count {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: right;
+  }
+}

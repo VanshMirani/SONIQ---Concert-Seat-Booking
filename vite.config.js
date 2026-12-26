@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const proxy = { '/api': 'http://127.0.0.1:' + (process.env.PORT || 3001) }
+// Express compares the request origin and host before handling writes.
+// Vite's string shortcut rewrites the Host header to the API port.
+const proxy = {
+  '/api': { target: 'http://127.0.0.1:' + (process.env.PORT || 3001), changeOrigin: false },
+}
 
 export default defineConfig({
   plugins: [react()],

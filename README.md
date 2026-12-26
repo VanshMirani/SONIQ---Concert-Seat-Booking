@@ -1,138 +1,195 @@
-# SONIQ
+# SONIQ · Concert seat booking
 
-**Feel the music. Own your seat.** SONIQ is a local concert booking app for six fictional shows in India. Search concerts, filter by genre or city, compare dates and prices, choose up to six seats, and try a simulated checkout. Confirmed tickets include a QR code and can be printed or saved as a PDF.
+**Feel the music. Own your seat.** Explore concerts, compare the view from different rows, reserve a group of seats and take individual QR tickets to the door.
 
-The featured carousel uses [original concert artwork](docs/artwork.md) served from the project. Select **3D Stage** to load the interactive Three.js scene. A CSS stage is available without WebGL. The skippable intro runs once per tab and respects reduced motion. Saved shows are stored locally per demo user. Booking history comes from SQLite.
+[Watch the 76-second walkthrough](docs/SONIQ_Project_Demo.mp4) · [Original live demo](https://soniq-concerts.onrender.com/) · [Live API health](https://soniq-concerts.onrender.com/api/health) · [API reference](docs/api.md) · [Database guide](docs/database.md) · [Payments and refunds](docs/payments.md) · [Verification report](docs/verification.md)
+
+> This local SQLite interview candidate is based on the [upgraded portfolio code](https://github.com/VanshMirani/SONIQ---Concert-Seat-Booking/commit/5d18dc7cee1eda0364827e1428feaffbf0ccb12d). The original Render demo uses an older schema. The walkthrough shows the local upgrade with fictional accounts, simulated payments and a test camera feed. No live payment mode is supported.
+
+![SONIQ homepage featuring Neon Nights](docs/screenshots/homepage.jpg)
+
+## The problem
+
+Two fans can see the same seat as available. One might refresh checkout, lose a connection or finish paying after the hold expires. A promoter may need to cancel the show, and a copied ticket can reach two entrances at once. SONIQ coordinates those decisions in SQLite so the browser can safely retry. Prices use integer paise and dates are displayed in Indian Standard Time.
+
+| Experience | What to try |
+| --- | --- |
+| Discovery | Browse as a guest. Search artists and shows, filter by genre, city, date, price or availability, sort results and save favourites to an account. Open venue directions or add the show to Google Calendar. |
+| Venue | Compare ticket tiers, inspect seat status, zoom or drag the map and use arrow keys. The adjacent-seat finder includes fees in the group budget and avoids aisles. Preview different seats with the Three.js stage or CSS fallback. |
+| Checkout | Sign in without losing a local selection. Hold up to six seats, refresh the countdown, retry a failed simulation, open individual tickets and print one page per seat. |
+| After purchase | Browse receipts in My Profile, review the refund before cancelling, revisit booking history and track the refund status. |
+| Box office | Manage events, persistent poster uploads, seating plans, prices, account roles, holds, payments, cancellations and refunds. Explore charts and export filtered bookings as CSV. |
+| Admission | Staff select the event, scan a QR or enter its code and see the attendance record. A repeated scan cannot create another entry. |
+
+## Product tour
+
+| Discovery | Concert details |
+| --- | --- |
+| ![Search and filtering](docs/screenshots/discovery.jpg) | ![Concert pricing, venue and policy](docs/screenshots/details.jpg) |
+| **Interactive seat map** | **View From Your Seat** |
+| ![Adjacent Premium seats](docs/screenshots/seats.jpg) | ![Illustrative stage view from seat C6](docs/screenshots/preview.jpg) |
+| **Checkout** | **Individual tickets** |
+| ![Timed simulation checkout](docs/screenshots/checkout.jpg) | ![Confirmation with two distinct entry codes](docs/screenshots/ticket.jpg) |
+| **My Bookings** | **My Profile** |
+| ![Booking list and ticket actions](docs/screenshots/bookings.jpg) | ![Profile and payment history](docs/screenshots/profile.jpg) |
+| **Admin dashboard** | **Event management** |
+| ![Sales, inventory and attendance](docs/screenshots/admin.jpg) | ![Event list](docs/screenshots/events.jpg) |
+| **Seating and price editor** | **Venue scanner** |
+| ![Organizer editor](docs/screenshots/editor.jpg) | ![Accepted ticket and attendance](docs/screenshots/scanner.jpg) |
+
+| Mobile home | Seat selection | View preview | Admission |
+| --- | --- | --- | --- |
+| ![Mobile home](docs/screenshots/mobile-home.jpg) | ![Mobile map](docs/screenshots/mobile-seats.jpg) | ![Mobile 3D](docs/screenshots/mobile-preview.jpg) | ![Mobile scanner](docs/screenshots/mobile-scanner.jpg) |
+
+[See all 27 browser captures](docs/screenshots/) including the [tablet view](docs/screenshots/tablet-seats.jpg), [3D hero](docs/screenshots/stage.jpg), [mobile checkout](docs/screenshots/mobile-checkout.jpg) and [mobile admin](docs/screenshots/mobile-admin.jpg). The photos are [original fictional artwork](docs/artwork.md). Tickets shown in this documentation belonged to a disposable database.
 
 ## Run locally
 
-Use **Node.js 24** and npm. The project declares Node.js 22.13 or newer for built-in `node:sqlite`. Development uses Node.js 24.19.0. Some Node versions print an experimental SQLite warning.
-
-From the root of a fresh checkout, run the following commands.
+Use Node.js **24.19.0** and npm. The database uses the built-in `node:sqlite` module. From the candidate directory with the project dependencies available, start a fresh demo with these commands.
 
 ```sh
-node --version
-npm ci
+npm run db:seed
 npm run dev
 ```
 
-Open [SONIQ](http://127.0.0.1:5173). Vite forwards `/api` to [Express](http://127.0.0.1:3001/api/health). The first start creates and seeds `data/soniq.sqlite`. Subsequent starts keep existing sessions, inventory and bookings. No database service, API keys or environment files are required.
+The seed command applies both migrations and supplies six shows. No external database, default login, mail account or payment provider is required. For a standalone checkout with no dependencies, the normal install step is `npm ci`. The database defaults to `data/soniq-demo.sqlite`. Never use an existing legacy database as this path. For an authorized legacy copy, see [import instructions](docs/database.md#import-a-previous-sqlite-installation) before seeding. Keep private settings outside version control.
 
-| Command | Purpose |
+Open [the web app](http://127.0.0.1:5173/) or [the API health check](http://127.0.0.1:3001/api/health). Vite proxies `/api` to Express. To run the built client and API on one local port, stop the dev server, run `npm run build` followed by `npm start` and open [port 3001](http://127.0.0.1:3001/).
+
+### First visit
+
+1. Choose a concert, select seats and follow **Sign in to reserve** to **Create account**. Use a name, a valid email and a password of 12–128 characters with letters and numbers. There are no built-in staff passwords or selectable demo identities.
+2. Try a failed simulation, then retry successfully within the five-minute hold. Use **Download Ticket** and the browser’s **Save as PDF** option. Open a ticket in My Bookings to review cancellation terms.
+3. For competition testing use separate browser profiles or an incognito window. Ordinary tabs share a secure account session.
+4. To bootstrap staff, verify account ownership independently, then look up the numeric user ID in the intended database. Run `npm run db:role -- 42 admin` or `npm run db:role -- 42 validator` with the correct ID in place of 42. Promotion revokes sessions and unused reset links. Sign in again and open the account menu. Administrators can subsequently manage roles at `/admin/users`.
+
+### Test password recovery on a private Mac
+
+With a private SQLite test file, start the app with `npm run dev:recovery` in place of `npm run dev`. This is an explicit local-only delivery option. Keep SMTP settings empty. Use a private development database with test accounts.
+
+1. Open [Forgot password](http://127.0.0.1:5173/forgot-password) and submit a registered test account’s email. Both known and unknown addresses show the same message.
+2. From a second private terminal in the same checkout, run `npm run recovery:link`. Enter the same email at the prompt. Open the displayed link privately. Do not share or record it.
+3. Set a new password, then sign in again. Completing a reset changes the account password and revokes all of its sessions. A link expires 20 minutes after the request. A newer request replaces the previous link.
+
+Only the local OS account running the app can access this inbox. It can retrieve links for **any** eligible account in that test database, so never use this mode on a shared or production service. Links are held in memory, collected once through a private Unix socket and never returned by the HTTP API. Restarting the server clears uncollected messages. To turn off local delivery, stop the development process and start it with `npm run dev`. For email delivery, configure the three mail and origin settings below and use normal startup.
+
+### Configuration
+
+| Environment name | Use |
 | --- | --- |
-| `npm run dev` | Run Vite and the API together. Stop both with Ctrl+C. |
-| `npm test` | Run isolated HTTP integration tests. No running server required. |
-| `npm run build` | Create a production frontend in `dist/`. |
-| `npm start` | Start Express. After a build it also serves the frontend at [127.0.0.1:3001](http://127.0.0.1:3001). Stop the development server first. |
+| `SQLITE_PATH` | Optional local filename ending in `.sqlite`. Keep it in a private writable directory outside `public` and `dist`. |
+| `PORT` | Express port, default 3001. Render supplies its own port. |
+| `APP_ORIGIN` | Required HTTPS site origin in production. Leave blank for ordinary local development, or use the exact local browser origin for local email recovery. |
+| `SMTP_URL`, `MAIL_FROM` | SMTP transport and verified sender for password recovery. Outside local test mode, missing mail or origin settings return an explicit 503. |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Leave all three blank for the simulator. Supply all three from an authorized Test Mode account for provider testing. A partial configuration or live key ID fails startup. |
+| `NODE_ENV`, `RENDER` | Production uses `NODE_ENV=production`. Render supplies `RENDER=true`, enabling the hosted listener and proxy settings. |
 
-Vite requires port 5173. Set `PORT` to choose an alternative API port if 3001 is busy. The development proxy reads the same setting.
+## Architecture
 
-## Try a two-person booking
+React 19, React Router, Vite, modern CSS, Framer Motion, Lucide and Three.js power the client. Express 5 runs the REST API and serves the built site. Node’s Argon2id implementation, HttpOnly cookies, Helmet, request validation and rate limiting protect the account flows. The server uses `node:sqlite`, the Razorpay Node SDK and Nodemailer. QR rendering uses `qrcode.react` and the scanner lazy-loads `jsQR`.
 
-1. Open the app in two tabs. Choose **Vansh Mirani** in one and **Richa Rupareliya** in the other. **Rajveer Gill** is also available. Each tab stores its own server-issued bearer token in `sessionStorage`. A duplicated tab can inherit the original identity, so explicitly choose a different person.
-2. In each tab open **Neon Nights** in Ahmedabad and pick the same available seat. A violet selection is local. Both users can select it.
-3. Continue to payment in the first tab. The server holds the entire selection for five minutes. It now appears cyan to the owner and amber to everyone else. The seat map polls every 2.5 seconds. If the second tab submits its selection before the next poll, the server rejects the conflict.
-4. Simulate a failed payment. Refresh checkout to verify that the deadline stays the same. Retry successfully via UPI, card or net banking, then open **My Bookings** and view the ticket. Use **Download Ticket** and select **Save as PDF** in the browser print dialog.
-5. For a release test, reserve another seat and cancel at checkout or let the clock run out. The other user can then reserve it.
-
-Authentication is intentionally a demo. Anyone can choose any seeded identity. The server checks ownership against the user attached to the bearer token. Payment options are simulations using demo contact details. No credentials or real money are involved.
-
-## Implementation
-
-| Layer | Technology |
-| --- | --- |
-| Browser | React, React Router, Vite, JavaScript and CSS |
-| Visuals | Three.js, Framer Motion, Lucide React, locally packaged Inter and Space Grotesk fonts |
-| Tickets | `qrcode.react` and the browser print dialog |
-| API and data | Express 5, Node.js and SQLite through `node:sqlite` |
-| Tests | Node test runner, built-in `fetch` and worker threads |
-
-### Pricing and availability
-
-Each show has ten rows of twelve seats. Prices are stored and transmitted as **integer paise**. The server adds a 5% convenience fee rounded to the nearest paise. For example, A1 and I3 cost ₹5,998 plus ₹299.90, giving a checkout amount of `629790` paise. All events begin at the same price. Sorting uses the cheapest available tier, so the order can change when lower-priced seats sell out.
-
-| Rows | Category | Seats per show | Price per seat |
-| --- | --- | ---: | ---: |
-| A–B | VIP | 24 | ₹4,999 |
-| C–E | Premium | 36 | ₹2,999 |
-| F–H | Gold | 36 | ₹1,999 |
-| I–J | Silver | 24 | ₹999 |
-
-### Booking and payment invariants
-
-1. **Reserve as a group.** `BEGIN IMMEDIATE` acquires the SQLite writer lock before availability checks. The server releases expired holds, validates the concert and requested seats, snapshots their prices and conditionally assigns all seats to a new hold. A contested seat returns HTTP 409. The request cannot reserve a subset.
-2. **Enforce the deadline.** The server computes a five-minute expiry, capped at the concert start time. Checkout reads `serverTime` and `expiresAt` to display the remaining time. A cleanup task runs every 15 seconds. Each reservation and confirmation independently checks expiry inside the transaction, so a delayed task cannot extend a hold. Cancellation releases only seats attached to that hold.
-3. **Confirm once.** The server checks the authenticated user, hold state, expiry, every seat assignment and the amount against the stored quote. A failed simulation leaves the hold available for retry until its deadline. For success, payment, booking, seat assignments and the hold transition commit together. An error rolls them all back.
-4. **Retry safely.** Resend the same payload and `idempotencyKey` if a successful response might have been lost. The server returns the original booking to its owner. A key reused with a different payload or a second key used to pay a confirmed hold conflicts. Failed simulations do not consume a successful payment key.
-
-SQLite uses WAL, foreign keys and a five-second busy timeout. WAL allows readers to continue while a writer works. Concurrent writers serialize at the database, including writers using separate connections. The unique seat constraint is an additional guarantee even if application code attempts a duplicate insert.
-
-### Schema
-
-See [schema.sql](server/schema.sql) for constraints and indexes and [database.js](server/database.js) for seed data and transaction handling.
-
-| Table | Responsibility |
-| --- | --- |
-| `users` | Demo names, email addresses and masked phone numbers. |
-| `sessions` | Hash of the issued token, owning user and creation time. |
-| `concerts` | Event metadata, artist, start time, duration, venue, artwork and featured flag. |
-| `seats` | One row per `(concert_id, id)` with price and nullable hold or booking references. A check constraint prevents both references being set. |
-| `holds` | User, concert, creation time, expiry and state. A partial index covers active expirations. |
-| `hold_seats` | Seat IDs and price snapshots for each hold, retained after expiry. |
-| `bookings` | One confirmed booking per hold. The hold identifies its owner. |
-| `booking_seats` | Paid seat assignments with `UNIQUE(concert_id, seat_id)`. The same seat label can be sold for different shows. |
-| `payments` | Successful simulated charge in paise, method, primary idempotency key and unique booking reference. A deferred foreign key requires the booking to exist at commit. |
-
-### REST API
-
-The base URL is `http://127.0.0.1:3001/api`. Send JSON for POST requests. For routes marked **Session**, set `Authorization: Bearer <token>` with the token returned by `POST /demo-session`. Timestamps are Unix milliseconds. The interface shows concert times in IST.
-
-| Method and path | Access | Input or result |
-| --- | --- | --- |
-| `GET /health` | Public | API status and server time |
-| `GET /users` | Public | Available demo identities |
-| `POST /demo-session` | Public | Send `{"userId":1}` for a token and user, HTTP 201 |
-| `GET /concerts` | Public | Concert list, categories, minimum prices and availability |
-| `GET /concerts/:id` | Public | One event, for example `neon-nights` |
-| `GET /concerts/:id/seats` | Session | Concert, server time and seats with `available`, `mine`, `held` or `booked` status |
-| `POST /holds` | Session | Send `{"concertId":"neon-nights","seatIds":["A1","I3"]}` for a hold, quote and deadline, HTTP 201 |
-| `GET /holds/:id` | Session | Owner's hold, seats, totals, status and server time |
-| `DELETE /holds/:id` | Session | Cancel an active hold and release its seats |
-| `POST /payments/confirm` | Session | Submit the payment simulation below and receive a confirmed booking on success |
-| `GET /bookings` | Session | Current user's confirmed bookings |
-| `GET /bookings/:id` | Session | One booking with event, seat, price and payment details |
-
-Example payment for the two seats above. Substitute the actual hold ID and the exact `total` returned by the server. Generate a unique key per attempt and retain it for network retries.
-
-```json
-{
-  "holdId": "<hold id>",
-  "amount": 629790,
-  "method": "upi",
-  "outcome": "success",
-  "idempotencyKey": "dbe7fa05-2fd6-4d63-bab4-354b774bfce4"
-}
+```mermaid
+flowchart LR
+  C[Customer browser] -->|Same origin| A[Express API]
+  D[Admin dashboard] --> A
+  V[Validator scanner] --> A
+  A --> S[Sessions and roles]
+  A --> B[Reservations and tickets]
+  A --> O[Event management and reports]
+  S --> DB[(SQLite)]
+  B --> DB
+  O --> DB
+  S -. Reset email .-> Mail[SMTP]
+  B -. Test order and refund .-> R[Razorpay Test Mode]
+  R -. Signed webhook .-> A
+  W[Expiry and reconciliation jobs] --> DB
+  W -. Check status .-> R
 ```
 
-Methods are `upi`, `card` or `netbanking`. Outcomes are `success` or `failed`. Errors have the shape `{"error":{"code":"…","message":"…"}}`. HTTP 400 indicates invalid input or a wrong amount, 401 a missing or invalid session, 402 a simulated decline, 403 another user's resource, 404 an unknown resource, 409 a conflict and 410 an expired checkout.
+### Entity relationships
+
+```mermaid
+erDiagram
+  users ||--o{ sessions : authenticates
+  users ||--o{ password_resets : requests
+  users ||--o{ favourites : saves
+  concerts ||--o{ favourites : appears_in
+  artwork |o..o{ concerts : supplies_poster
+  concerts ||--|{ seats : offers
+  concerts ||--o{ holds : receives
+  users ||--o{ holds : owns
+  holds ||--|{ hold_seats : quotes
+  seats ||--o{ hold_seats : reserved_over_time
+  holds ||--o| payment_orders : opens
+  payment_orders ||--o{ payment_events : records
+  holds ||--o| bookings : confirms
+  bookings ||--|| payments : settles
+  bookings ||--|{ booking_seats : issues
+  seats ||--o{ booking_seats : ticket_history
+  booking_seats ||--o| checkins : admits
+  users ||--o{ checkins : validates
+  bookings |o--o| refunds : may_require
+  refunds ||--|{ refund_events : logs
+```
+
+The [migration guide](docs/database.md) explains foreign keys, immutable quote records, versioned migrations, poster storage and the read-only SQLite importer. `db:seed` inserts six fictional shows and 720 seats only when their concert IDs are missing. It preserves existing layouts and prices.
+
+### Booking, payment and entry
+
+1. **Reserve together.** The server starts a write transaction, checks the event, clears stale holds and verifies every seat assignment. A conflict rolls back the group and returns HTTP 409. A hold expires five minutes after acceptance or at showtime, whichever comes first. Refreshing does not extend it.
+2. **Price on the server.** The hold fixes individual seat prices and the server adds a 5% fee. SQLite serializes competing writers. A conditional update checks inventory ownership and a partial unique index permits only one unreleased ticket per concert seat.
+3. **Verify payment.** A simulation succeeds in one transaction. In provider mode, the server creates a Test Mode order, verifies the signed Checkout response or raw webhook and fetches the payment. It checks currency, order, amount and capture status. Pending attempts block new orders. Idempotency keys, unique references and the one-booking-per-hold constraint protect retries.
+4. **Recover interruptions.** Reconciliation can confirm a valid paid hold after the browser closes. A captured payment that cannot receive seats creates a durable full refund request. Failed or ambiguous refunds remain visible for staff review. See [provider setup, webhooks and failure cases](docs/payments.md).
+5. **Cancel safely.** The customer sees the refundable and retained amounts before confirming. The server checks the configured deadline, percentage and check-ins. Cancellation invalidates tickets, retains history and releases eligible inventory in a transaction. Cancelling an event also ends open reservations and requests full refunds for affected confirmed bookings.
+6. **Admit once.** Each seat has a unique random code. The scanner checks the chosen concert, ticket status, refunds, prior scans and event end time. It records validator and time under a unique booking-seat key. A manual entry uses the same endpoint. Cameras require a secure context and permission.
+
+### Identity and API boundaries
+
+Guests can view published shows and availability. A seven-day session cookie identifies a signed-in user. The server stores only token digests and rechecks roles. Password resets expire after 20 minutes, are single use and revoke previous sessions. Customer routes enforce booking ownership, validator access is limited to admissions and administrators manage the box office. Public signup cannot assign a staff role.
+
+[All 43 API routes, request examples, roles and error codes](docs/api.md) are documented separately. Start with `GET /api/concerts`, `GET /api/concerts/:id/seats`, `POST /api/holds`, `GET /api/holds/:id` and `GET /api/bookings`. The server chooses the payment mode.
 
 ## Verification
 
-Run `npm test`. Each test starts Express on an ephemeral loopback port with a fresh temporary SQLite file. An injected server clock makes the expiry boundary deterministic. The cleanup test inspects SQLite directly after advancing the clock, without an API request that might release the seats.
+```sh
+npm test
+npm run lint
+npm run build
+npm run test:browser
+git diff --check
+```
 
-The [integration suite](test/booking.test.js) includes competing users, a 20-request race across two independent HTTP servers sharing one SQLite file, simultaneous payment retries, cancellation, price manipulation, cross-user access, a storage failure mid-confirmation and history after reopening the database. The tests leave the development database untouched.
+The test runner uses temporary SQLite files isolated from the configured demo. The browser suite uses the same fixtures, existing Chrome and a loopback server. For just the SQLite adaptation, see the [verification record](docs/verification.md). Ten targeted checks passed. The historical results below belong to the PostgreSQL version.
 
-## Local limitations
+| Check | Previously recorded local results |
+| --- | --- |
+| Node suite | **63 passed, 0 failed, 0 skipped**. Includes the original 24 booking cases, 20 concurrent claims across two pools, overlapping seat groups, account and role tests, local password recovery, rollback, expiry, migration, signature verification, refunds, seat suggestions and the Vite proxy. |
+| Customer browser | Guest selection through signup, logout and login, filters, favourites, two independent sessions, one winner, countdown refresh, failed payment then retry, cancellation and immediate resale. |
+| Admin browser | Interactive charts, event creation and editing, pricing, publishing and archiving, durable poster bytes and staff login after server restart, mobile admin routes. |
+| Tickets and layout | Real WebGL and fallback, QR decoding using a simulated camera, duplicate rejection, a two-page PDF for two tickets, checks from 320 to 1920 pixels. |
+| Provider browser | Local reset mail capture, replacement password, simulated Checkout script, signed pending callback, reload, captured webhook replay, ticket and refund. No external account was exercised. |
 
-SQLite serializes writes on one machine. Seat polling can momentarily show stale availability, so checkout always revalidates the selection. The event calendar is fixed in 2027. Demo sessions have no identity verification, and the QR code carries a booking reference only. The app has no payment gateway, ticket scanner or email delivery.
+In a separate manual test with an isolated local PostgreSQL database, the recipient confirmed that the password reset email arrived through Gmail SMTP. The automated tests capture reset links locally. Delivery from Render still needs verification.
+
+Run `npm run screenshots` to regenerate the gallery. With an H.264-capable FFmpeg on PATH or specified by `FFMPEG`, `npm run demo` records the local app into [SONIQ_Project_Demo.mp4](docs/SONIQ_Project_Demo.mp4). The recorder adds cursor motion and short captions. The video is silent.
+
+## Deployment and limitations
+
+1. Keep the existing service intact. Use a separate host for a fresh demonstration unless a consistent backup, import and final reconciliation have been approved. SQLite files on [Render Free](https://render.com/docs/free) disappear on restart, redeploy or spin-down. Use a single instance with durable local storage for accounts or bookings that need to survive.
+2. Publish only the candidate contents at the root of a dedicated branch after review. Set `NODE_VERSION=24.19.0`, `NODE_ENV=production` and `APP_ORIGIN` to the exact public HTTPS origin. Use `SQLITE_PATH` for the private file on the mounted storage if applicable. Render supplies `PORT` and `RENDER`.
+3. Build with `npm ci --include=dev && npm run build`. For an intentionally fresh sample demo, start with `npm run db:seed && npm start`. For a reconciled import, use `npm start` without seeding. Set the health path to `/api/health`.
+4. The simulator works with the three payment variables unset. SMTP recovery is unchanged. [Render Free blocks SMTP](https://render.com/docs/outbound-connections), so omit mail settings there and expect HTTP 503 on password recovery. Never use the local recovery inbox on a hosted server.
+5. Verify the selected revision, catalog and scoped account access on an approved deployment. Admin and validator roles still need a verified owner and access to the role command on the same database. A host without a shell or other authorized command runner cannot perform the usual initial staff setup.
+
+**Current limits.** The public site has not been migrated. Hosted Razorpay Test Mode, email delivery from Render, durable SQLite restoration and physical camera behaviour remain unverified. The app validates email format but does not prove mailbox ownership at signup. Staff must verify identity before granting access. Shows in the seed data have fixed 2027 dates. The seat map models up to 26 rows of 24 seats. Polling can be briefly stale. Rate limits are per process and background jobs run only while the web process is awake. For larger deployments, add shared rate limiting, dedicated workers, earlier admission windows, mailbox verification, provider monitoring and tested disaster recovery.
 
 ## Design note for 50,000 seats and 500,000 visitors in ten minutes
 
-The following is a **proposed production architecture**. The local app above runs Express and SQLite without these services. The expected average is about 833 arrivals per second, with a much larger surge likely when sales open.
+This **proposed architecture** would move the single-instance SQLite demo to PostgreSQL for multi-instance sales. The current release uses database holds and polling. It does not include a distributed waiting room, Redis or streaming infrastructure. The expected average is about 833 arrivals per second, with a much larger surge likely when sales open.
 
 - **CDN and capacity.** Serve immutable artwork, scripts and venue geometry from a CDN. Place stateless API instances behind a health-aware load balancer across availability zones. Pre-scale before the sale and adjust capacity using request latency and queue depth. Keep database connections in bounded pools.
 - **Admission control.** Put a virtual waiting room ahead of the seat map. Issue signed, short-lived admission tokens in queue order. Pace entry against measured checkout capacity, rate-limit by account and IP, and add retry jitter so a surge of refreshes cannot overwhelm inventory.
 - **Temporary holds.** Place an event's Redis keys in the same cluster slot. Use a Lua script to check every requested seat and acquire all keys with one hold ID and a five-minute TTL, or acquire none. Release only matching owners. Record the lease and expiry durably and reconcile Redis against PostgreSQL after failover before admitting more buyers.
-- **Durable inventory.** In PostgreSQL, lock requested seat rows in a consistent order with `SELECT ... FOR UPDATE`. Use conditional writes that check ownership, expiry and unsold state. Verify affected row counts and commit the entire group together. Enforce unique constraints on concert-seat pairs and confirmed hold IDs.
+- **Durable inventory.** In PostgreSQL, lock requested seat rows in a consistent order with `SELECT ... FOR UPDATE`. Use conditional writes that check ownership, expiry and unsold state. Verify affected row counts and commit the entire group together. Enforce unique constraints on unreleased concert-seat pairs and confirmed hold IDs.
 - **Payment recovery.** Persist an idempotency key before contacting the provider, deduplicate webhooks and prefer authorization before capture. Reconcile pending attempts against provider records. If payment succeeded but confirmation failed, retry only for the original valid allocation. Otherwise void the authorization or issue an idempotent refund, notify the customer and alert operators on unresolved cases.
 - **Live updates and recovery.** Publish committed changes through a transactional outbox to a stream. Fan out versioned section updates over WebSockets or server-sent events, cache snapshots and resync clients after gaps. Monitor replication lag, lost updates, hold conflicts and payment discrepancies. Pause admission during failures, fail over to a replica and rebuild caches from durable state before reopening.

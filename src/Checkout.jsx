@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { api, useSession, Loading, money, eventDate, eventTime } from './shared.jsx'
 
+import { payTestOrder } from './razorpay.js'
 const methods = [
   ['upi', Smartphone, 'UPI'],
   ['card', CreditCard, 'Card'],
@@ -81,6 +82,7 @@ export default function Checkout() {
   const [method, setMethod] = useState('upi')
   const [attempt, setAttempt] = useState(0)
   const pending = useRef(false)
+  const gatewayRequest = useRef(null)
   const alive = useRef(true)
   const verify = useRef(null)
   const path = '/holds/' + encodeURIComponent(holdId)
@@ -90,12 +92,15 @@ export default function Checkout() {
     let closed = false
     let checking = false
     async function refresh() {
-      if (pending.current || checking || closed) return
+      if ((pending.current && !gatewayRequest.current) || checking || closed) return
       checking = true
       try {
         const current = await api(path)
-        if (closed || pending.current) return
-        if (current.status === 'confirmed') {
+        if (closed || (pending.current && !gatewayRequest.current)) return
+        if (current.paymentStatus === 'refund_requested') {
+          toast('Seats could not be issued. A full refund was requested. See My Profile for updates.', 'info')
+          navigate('/profile', { replace: true })
+        } else if (current.status === 'confirmed') {
           navigate('/bookings/' + current.bookingId, { replace: true })
         } else if (current.status !== 'active') {
           toast(
@@ -122,13 +127,14 @@ export default function Checkout() {
     return () => {
       closed = true
       alive.current = false
+      gatewayRequest.current?.abort()
       clearInterval(interval)
       window.removeEventListener('focus', refresh)
     }
   }, [path, attempt, navigate, toast])
 
   async function submit(outcome) {
-    if (pending.current) return
+    if (pending.current || hold.paymentStatus === 'pending') return
     pending.current = true
     setAction(outcome)
     setNotice('')
@@ -138,6 +144,27 @@ export default function Checkout() {
         if (!alive.current) return
         toast('Booking cancelled. Your seats have been released.')
         navigate('/concerts/' + hold.concert.id + '/seats', { replace: true })
+        return
+      }
+      if (hold.paymentMode === 'razorpay') {
+        const controller = new AbortController()
+        gatewayRequest.current = controller
+        const result = await payTestOrder(hold, user, controller.signal)
+        if (!alive.current) return
+        if (result.status === 'pending') {
+          setHold((current) => ({ ...current, paymentStatus: 'pending' }))
+          pending.current = false
+          gatewayRequest.current = null
+          setAction('')
+          verify.current()
+          return
+        }
+        if (result.status === 'refund_requested') {
+          toast('Seats could not be issued. A full refund was requested. See My Profile for updates.', 'info')
+          navigate('/profile', { replace: true })
+          return
+        }
+        navigate('/bookings/' + result.id, { replace: true, state: { success: true } })
         return
       }
       // Reuse the success key even after a lost response or full reload.
@@ -162,6 +189,7 @@ export default function Checkout() {
           ? 'Payment failed. No charge was made. You can retry while your seats are held.'
           : err.message,
       )
+      gatewayRequest.current = null
       pending.current = false
       setAction('')
       verify.current()
@@ -178,6 +206,8 @@ export default function Checkout() {
       />
     )
   const { concert, seats, subtotal, fee, total } = hold
+  const awaitingCapture = hold.paymentStatus === 'pending'
+  const disabled = !!action || awaitingCapture
   return (
     <section className="container inner-page checkout">
       <div className="heading-row">
@@ -201,7 +231,7 @@ export default function Checkout() {
               </div>
               <div>
                 <small>Mobile</small>
-                {user.phone}
+                {user.phone || 'Not added'}
               </div>
             </div>
           </section>
@@ -209,24 +239,37 @@ export default function Checkout() {
             <h2>
               <CreditCard /> Payment method
             </h2>
-            <div className="methods" role="group" aria-label="Payment method">
-              {methods.map(([id, Icon, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setMethod(id)}
-                  disabled={!!action}
-                  aria-pressed={method === id}
-                >
-                  <Icon />
-                  {label}
-                  <span>{method === id && <Check size={13} />}</span>
-                </button>
-              ))}
-            </div>
-            <p className="demo-hint">
-              <ShieldCheck />
-              Demo payment only. No banking details or real charges.
-            </p>
+            {hold.paymentMode === 'razorpay' ? (
+              <p className="demo-hint">
+                <ShieldCheck /> Razorpay Test Mode · Use test details only. No real charges.
+              </p>
+            ) : (
+              <>
+                <div className="methods" role="group" aria-label="Payment method">
+                  {methods.map(([id, Icon, label]) => (
+                    <button
+                      key={id}
+                      onClick={() => setMethod(id)}
+                      disabled={disabled}
+                      aria-pressed={method === id}
+                    >
+                      <Icon />
+                      {label}
+                      <span>{method === id && <Check size={13} />}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="demo-hint">
+                  <ShieldCheck />
+                  Demo payment only. No banking details or real charges.
+                </p>
+              </>
+            )}
+            {awaitingCapture && (
+              <p role="status" className="demo-hint">
+                Awaiting payment capture. We’ll update this reservation automatically.
+              </p>
+            )}
             {(notice || error) && (
               <p className="payment-error" role="alert">
                 <AlertCircle />
@@ -236,40 +279,50 @@ export default function Checkout() {
             <span className="checkout-announcement" role="status">
               {action === 'cancel'
                 ? 'Releasing seats…'
-                : action && 'Processing demo payment via ' + methodName(method) + '…'}
+                : action &&
+                  (hold.paymentMode === 'razorpay'
+                    ? 'Processing Razorpay test payment…'
+                    : 'Processing demo payment via ' + methodName(method) + '…')}
             </span>
-            <div className="pay-buttons" aria-busy={!!action}>
+            <div className="pay-buttons" aria-busy={disabled}>
               <button
                 className="btn btn-primary"
-                aria-busy={action === 'success'}
-                disabled={!!action}
+                aria-busy={action === 'success' || awaitingCapture}
+                disabled={disabled}
                 onClick={() => submit('success')}
               >
-                {action === 'success' ? (
+                {action === 'success' || awaitingCapture ? (
                   <>
                     <LoaderCircle className="rotate" />
-                    Processing payment…
+                    {awaitingCapture ? 'Verifying test payment…' : 'Processing payment…'}
                   </>
                 ) : (
-                  <>Simulate Successful Payment · {money(total)}</>
-                )}
-              </button>
-              <button
-                className="btn btn-outline"
-                aria-busy={action === 'failed'}
-                disabled={!!action}
-                onClick={() => submit('failed')}
-              >
-                {action === 'failed' ? (
                   <>
-                    <LoaderCircle className="rotate" />
-                    Processing payment…
+                    {hold.paymentMode === 'razorpay'
+                      ? 'Pay with Razorpay (test)'
+                      : 'Simulate Successful Payment'}{' '}
+                    · {money(total)}
                   </>
-                ) : (
-                  'Simulate Failed Payment'
                 )}
               </button>
-              <button className="cancel" disabled={!!action} onClick={() => submit('cancel')}>
+              {hold.paymentMode !== 'razorpay' && (
+                <button
+                  className="btn btn-outline"
+                  aria-busy={action === 'failed'}
+                  disabled={disabled}
+                  onClick={() => submit('failed')}
+                >
+                  {action === 'failed' ? (
+                    <>
+                      <LoaderCircle className="rotate" />
+                      Processing payment…
+                    </>
+                  ) : (
+                    'Simulate Failed Payment'
+                  )}
+                </button>
+              )}
+              <button className="cancel" disabled={disabled} onClick={() => submit('cancel')}>
                 {action === 'cancel' ? 'Releasing seats…' : 'Cancel Booking'}
               </button>
             </div>

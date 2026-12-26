@@ -1,0 +1,231 @@
+.account-wrap,
+.profile-view {
+  max-width: 1000px;
+  padding-bottom: 60px;
+}
+.account-shell {
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  overflow: hidden;
+  padding: 0;
+  box-shadow: 0 22px 98px #03030c91;
+}
+.account-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 36px;
+  background:
+    linear-gradient(#09081d80, transparent 34%, #08071af2),
+    url(/art/electric-horizon.webp) center/cover;
+  min-height: 550px;
+}
+.account-art h2 {
+  font-size: clamp(32px, 3.4vw, 50px);
+  margin-top: 14px;
+}
+.account-panel {
+  align-self: center;
+  padding: clamp(24px, 4.3vw, 60px);
+}
+.account-panel h1 {
+  font-size: clamp(32px, 3vw, 44px);
+}
+.account-panel p,
+.profile-view p,
+.account-form small {
+  font-size: 14px;
+  color: #b8b9ce;
+  margin-top: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.account-panel .text-link {
+  font-size: 14px;
+}
+.account-form {
+  display: grid;
+  gap: 18px;
+  margin-top: 27px;
+}
+.account-form label {
+  display: grid;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.account-form input {
+  border: 1px solid #ffffff23;
+  background: #090911;
+  padding: 13px 15px;
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  border-radius: 12px;
+}
+.account-form input:read-only {
+  color: var(--muted);
+}
+.account-form small {
+  font-size: 12px;
+  margin: 0;
+}
+.account-form .text-link {
+  justify-self: end;
+}
+.account-error {
+  font-size: 14px;
+  color: #ffa8bc;
+}
+.account-panel > p:last-child {
+  margin-top: 24px;
+}
+.account-notice {
+  padding: 18px;
+  background: #20d3ed0f;
+  display: flex;
+  gap: 14px;
+  line-height: 1.5;
+  margin: 20px 0;
+  border-radius: 12px;
+  color: #bcf7ff;
+}
+.profile-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 1.4fr;
+  align-items: start;
+  gap: 24px;
+  margin: 30px 0 24px;
+}
+.profile-grid > * {
+  min-width: 0;
+}
+.profile-view h2 {
+  font-size: 23px;
+  overflow-wrap: anywhere;
+}
+.profile-grid section h2,
+.profile-grid aside a,
+.account-payment {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.account-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c2b5ff;
+  font-size: 13px;
+  text-transform: capitalize;
+  background: #a48aff18;
+  border-radius: 20px;
+  padding: 6px 11px;
+  margin: 15px 0 25px;
+}
+.profile-grid aside a {
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+  font-size: 15px;
+}
+.profile-grid aside a:hover,
+.profile-grid svg {
+  color: #c1a8ff;
+}
+.profile-grid aside a svg {
+  width: 18px;
+}
+.profile-grid aside a svg:last-child {
+  margin-left: auto;
+}
+.profile-grid .avatar {
+  width: 78px;
+  height: 78px;
+  font-size: 26px;
+  margin-bottom: 19px;
+}
+.account-payment {
+  justify-content: space-between;
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.account-payment p {
+  margin-top: 1px;
+}
+.account-payment b {
+  white-space: nowrap;
+}
+.account-payment div {
+  min-width: 0;
+}
+.account-payment a {
+  display: inline;
+}
+.header .login-link {
+  font-size: 14px;
+  padding: 9px 20px;
+  min-height: 39px;
+}
+.user-button span:nth-child(2) {
+  max-width: 155px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile .switcher a,
+.profile .switcher button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  font-size: 14px;
+  border-radius: 10px;
+  width: 100%;
+}
+.profile .switcher a:hover {
+  background: #b188ff17;
+}
+.profile .switcher svg {
+  margin-left: 0;
+}
+@media (max-width: 820px) {
+  .account-shell,
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+  .account-art {
+    display: none;
+  }
+  .account-shell {
+    max-width: 490px;
+    margin: auto;
+  }
+  .account-wrap .account-shell {
+    padding: 0;
+  }
+  .profile-grid {
+    gap: 16px;
+  }
+  .profile-grid aside {
+    padding: 20px;
+  }
+  .account-panel {
+    padding: 24px;
+  }
+  .account-payment {
+    flex-wrap: wrap;
+  }
+  .account-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .header .login-link {
+    padding: 8px 15px;
+  }
+  .profile .switcher {
+    right: -40px;
+  }
+}
