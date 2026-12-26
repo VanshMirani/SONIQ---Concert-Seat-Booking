@@ -4,36 +4,20 @@ import { AlertCircle, RefreshCw, CalendarDays, MapPin, Clock3 } from 'lucide-rea
 
 export const Session = createContext(null)
 export const useSession = () => useContext(Session)
-const storageKey = 'soniq.session'
-export function getSession() {
-  try {
-    return JSON.parse(sessionStorage.getItem(storageKey))
-  } catch {
-    return null
-  }
-}
-export async function startSession(userId) {
-  const session = await api('/demo-session', { method: 'POST', body: { userId } })
-  sessionStorage.setItem(storageKey, JSON.stringify(session))
-  return session.user
-}
-
 export async function api(path, { body, signal, ...settings } = {}) {
-  const token = getSession()?.token
   const response = await fetch('/api' + path, {
     ...settings,
     signal,
     cache: 'no-store',
     headers: {
-      ...(token && { Authorization: 'Bearer ' + token }),
+      ...settings.headers,
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    if (response.status === 401 && token && token === getSession()?.token) {
-      sessionStorage.removeItem(storageKey)
+    if (response.status === 401 && !path.startsWith('/auth/')) {
       window.dispatchEvent(new Event('soniq:renew'))
     }
     throw Object.assign(
@@ -47,20 +31,40 @@ export async function api(path, { body, signal, ...settings } = {}) {
   return data
 }
 
-export function useResource(path) {
+export function useResource(path, refreshMs) {
   const [snapshot, setSnapshot] = useState({})
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    api(path, { signal: controller.signal })
-      .then((data) => {
+    let pending = false
+    async function load() {
+      if (pending) return
+      pending = true
+      try {
+        const data = await api(path, { signal: controller.signal })
         if (!controller.signal.aborted) setSnapshot({ path, data })
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setSnapshot({ path, error })
-      })
-    return () => controller.abort()
-  }, [path, attempt])
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setSnapshot((prev) =>
+            prev.path === path && prev.data && error.status !== 404 ? prev : { path, error },
+          )
+      } finally {
+        pending = false
+      }
+    }
+    load()
+    const timer =
+      refreshMs &&
+      setInterval(() => {
+        if (!document.hidden) load()
+      }, refreshMs)
+    if (refreshMs) window.addEventListener('focus', load)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      window.removeEventListener('focus', load)
+    }
+  }, [path, attempt, refreshMs])
   function retry() {
     setSnapshot({})
     setAttempt((n) => n + 1)
@@ -84,6 +88,7 @@ export const eventTime = (value) => time.format(value)
 export const initials = (name) =>
   name
     .split(' ')
+    .slice(0, 2)
     .map((part) => part[0])
     .join('')
 export const isPast = (concert) => concert.startsAt + concert.durationMinutes * 60000 < Date.now()

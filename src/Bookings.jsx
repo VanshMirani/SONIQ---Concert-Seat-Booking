@@ -3,7 +3,18 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, Check, Download, Home, Ticket, TicketCheck, Tickets } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { useResource, money, eventDate, eventTime, Logo, Loading, EventInfo, isPast } from './shared.jsx'
+import {
+  api,
+  useSession,
+  useResource,
+  money,
+  eventDate,
+  eventTime,
+  Logo,
+  Loading,
+  EventInfo,
+  isPast,
+} from './shared.jsx'
 import { methodName } from './Checkout.jsx'
 
 function ticketSeatGroups(seats) {
@@ -55,21 +66,88 @@ function Confetti() {
   )
 }
 
+function Cancellation({ booking, onChange }) {
+  const [review, setReview] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const { toast } = useSession()
+  const { cancellation, refund, status } = booking
+  async function cancel() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await api('/bookings/' + booking.id + '/cancel', { method: 'POST', body: {} })
+      setReview(false)
+      onChange(result)
+      toast('Booking cancelled. The tickets have been invalidated.')
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (status === 'cancelled')
+    return (
+      <div className="ticket-policy">
+        Cancelled · {eventDate(booking.cancelledAt)}{' '}
+        {refund ? ' · ' + money(refund.amount) + ' refund ' + refund.status : ' · No refund due'}{' '}
+        {refund?.reference && <p>Refund reference {refund.reference}</p>}
+      </div>
+    )
+  if (!cancellation.eligible)
+    return <p className="ticket-policy">This booking is no longer eligible for cancellation.</p>
+  return (
+    <div className="ticket-policy">
+      {!review ? (
+        <>
+          <span>
+            Cancel before {eventDate(cancellation.deadline)} · {eventTime(cancellation.deadline)} IST
+          </span>
+          <button className="text-link" onClick={() => setReview(true)}>
+            Cancel booking
+          </button>
+        </>
+      ) : (
+        <>
+          <h3>
+            Cancel all {booking.seats.length} {booking.seats.length === 1 ? 'ticket' : 'tickets'}?
+          </h3>
+          <p>All entry codes will stop working. Released seats can be booked by others.</p>
+          <div>
+            <b>Refundable {money(cancellation.refundable)}</b> · Non-refundable{' '}
+            {money(cancellation.nonRefundable)}
+          </div>
+          <div className="cancel-controls">
+            <button className="btn btn-outline" disabled={busy} onClick={() => setReview(false)}>
+              Keep tickets
+            </button>
+            <button className="btn btn-primary" disabled={busy} onClick={cancel}>
+              {busy ? 'Cancelling…' : 'Confirm cancellation'}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
 export function DigitalTicket() {
   const { id } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const { data: booking, ...request } = useResource('/bookings/' + encodeURIComponent(id))
-  const celebrate = location.state?.success
+  const { data, ...request } = useResource('/bookings/' + encodeURIComponent(id), 5000)
+  const [cancelled, setCancelled] = useState(null)
+  // A completed cancellation must take precedence over any older GET in flight.
+  const booking = cancelled && data?.status !== 'cancelled' ? cancelled : data
+  const active = booking?.status === 'confirmed'
+  const celebrate = active && location.state?.success
   useEffect(() => {
-    if (!booking || !location.state?.print) return
+    if (!active || !location.state?.print) return
     const timer = setTimeout(() => {
       // Consume the one-time download action so reload and Forward won't print again.
       navigate(location.pathname, { replace: true })
       window.print()
     }, 450)
     return () => clearTimeout(timer)
-  }, [booking, location.pathname, location.state, navigate])
+  }, [active, booking, location.pathname, location.state, navigate])
   if (!booking) return <Loading {...request} />
   const { concert, seats, user } = booking
   return (
@@ -88,80 +166,106 @@ export function DigitalTicket() {
           <p>Your digital ticket is ready, {user.name.split(' ')[0]}.</p>
         </div>
       ) : (
-        <h1 className="ticket-heading">Your ticket</h1>
+        <h1 className="ticket-heading">
+          {active ? (seats.length > 1 ? 'Your tickets' : 'Your ticket') : 'Booking cancelled'}
+        </h1>
       )}
-      <motion.article
-        className="ticket"
-        whileHover={{ rotateX: 1, rotateY: -1 }}
-        style={{ transformPerspective: 850 }}
-      >
-        <div className="ticket-main">
-          <div
-            className="ticket-cover"
-            style={{
-              backgroundImage: 'url(' + concert.artwork + ')',
-            }}
-          >
-            <Logo />
-            <h2>{concert.name}</h2>
-            <p>{concert.performer}</p>
+      {seats.map((seat) => (
+        <motion.article
+          key={seat.id}
+          className="ticket"
+          whileHover={{ rotateX: 1, rotateY: -1 }}
+          style={{ transformPerspective: 850 }}
+        >
+          <div className="ticket-main">
+            <div
+              className="ticket-cover"
+              style={{
+                backgroundImage: 'url(' + concert.artwork + ')',
+              }}
+            >
+              <Logo />
+              <h2>{concert.name}</h2>
+              <p>{concert.performer}</p>
+            </div>
+            <dl>
+              <div>
+                <dt>Date and time</dt>
+                <dd>
+                  {eventDate(concert.startsAt)} · {eventTime(concert.startsAt)} IST
+                </dd>
+              </div>
+              <div>
+                <dt>Venue</dt>
+                <dd>
+                  {concert.venue}, {concert.city}
+                </dd>
+              </div>
+              <div className="ticket-seats">
+                <dt>Seat</dt>
+                <dd>
+                  <span>
+                    {seat.category} · {seat.id}
+                  </span>
+                  {seat.checkedInAt && ' · Checked in'}
+                </dd>
+              </div>
+              <div>
+                <dt>Ticket holder</dt>
+                <dd>{user.name}</dd>
+              </div>
+              <div>
+                <dt>Order total · {methodName(booking.method) || booking.method}</dt>
+                <dd>
+                  {money(booking.total)} <Paid booking={booking} />
+                </dd>
+              </div>
+            </dl>
           </div>
-          <dl>
-            <div>
-              <dt>Date and time</dt>
-              <dd>
-                {eventDate(concert.startsAt)} · {eventTime(concert.startsAt)} IST
-              </dd>
+          <div className="ticket-stub">
+            <div className="ticket-seal" aria-hidden="true">
+              <TicketWave />
+              <TicketCheck size={30} />
+              <TicketWave />
             </div>
-            <div>
-              <dt>Venue</dt>
-              <dd>
-                {concert.venue}, {concert.city}
-              </dd>
-            </div>
-            <div className="ticket-seats">
-              <dt>Seats ({seats.length})</dt>
-              <dd>
-                {ticketSeatGroups(seats).map((group) => (
-                  <span key={group}>{group}</span>
-                ))}
-              </dd>
-            </div>
-            <div>
-              <dt>Ticket holder</dt>
-              <dd>{user.name}</dd>
-            </div>
-            <div>
-              <dt>Total · {methodName(booking.method)}</dt>
-              <dd>
-                {money(booking.total)} <Paid booking={booking} />
-              </dd>
-            </div>
-          </dl>
-        </div>
-        <div className="ticket-stub">
-          <div className="ticket-seal" aria-hidden="true">
-            <TicketWave />
-            <TicketCheck size={30} />
-            <TicketWave />
+            {active && seat.ticketCode && !seat.checkedInAt ? (
+              <QRCodeSVG
+                className="ticket-qr"
+                value={seat.ticketCode}
+                size={154}
+                level="M"
+                marginSize={4}
+                title={'Entry code for seat ' + seat.id}
+              />
+            ) : (
+              <b>{active ? 'Checked in' : 'Cancelled'}</b>
+            )}
+            {seat.ticketCode && !seat.checkedInAt && <code>{seat.ticketCode}</code>}
+            <small>Booking ID</small>
+            <b>{booking.id}</b>
           </div>
-          <QRCodeSVG
-            className="ticket-qr"
-            value={booking.id}
-            size={154}
-            level="M"
-            marginSize={4}
-            title="Booking reference QR code"
-          />
-          <small>Booking ID</small>
-          <b>{booking.id}</b>
-        </div>
-      </motion.article>
+        </motion.article>
+      ))}
+      <div className="ticket-policy">
+        <b>
+          {booking.receipt.provider === 'razorpay' ? 'Razorpay Test Mode' : 'Simulated payment'} ·{' '}
+          {booking.paymentStatus}
+        </b>
+        <span>
+          Receipt {booking.receipt.reference} · {eventDate(booking.receipt.paidAt)}{' '}
+          {eventTime(booking.receipt.paidAt)} IST
+        </span>
+        <span>
+          Tickets {money(booking.subtotal)} + fee {money(booking.fee)} = {money(booking.total)}
+        </span>
+      </div>
       <div className="ticket-actions">
-        <button className="btn btn-primary" onClick={() => window.print()}>
-          <Download />
-          Download Ticket
-        </button>
+        {active && (
+          <button className="btn btn-primary" onClick={() => window.print()}>
+            <Download />
+            Download Ticket
+          </button>
+        )}
         <Link to="/bookings" className="btn btn-outline">
           <Tickets />
           View My Bookings
@@ -171,22 +275,27 @@ export function DigitalTicket() {
           Back to Home
         </Link>
       </div>
-      <p className="print-tip">Choose “Save as PDF” in the print dialog to keep a copy.</p>
+      {active && <p className="print-tip">Choose “Save as PDF” for a copy. Each QR admits one attendee.</p>}
+      <Cancellation booking={booking} onChange={setCancelled} />
     </section>
   )
 }
 
 export function Bookings() {
-  const { data, ...request } = useResource('/bookings')
+  const { data, ...request } = useResource('/bookings', 15000)
   const [tab, setTab] = useState('Upcoming')
   if (!data) return <Loading {...request} />
-  const rows = data.filter((b) => tab === 'All bookings' || isPast(b.concert) === (tab === 'Past'))
+  const rows = data.filter(
+    (b) =>
+      tab === 'All bookings' ||
+      (b.status === 'cancelled' ? tab === 'Cancelled' : isPast(b.concert) === (tab === 'Past')),
+  )
   if (tab === 'Upcoming') rows.sort((a, b) => a.concert.startsAt - b.concert.startsAt)
   return (
     <section className="container inner-page history">
       <h1>My Bookings</h1>
       <div className="tabs" role="group" aria-label="Booking history">
-        {['Upcoming', 'Past', 'All bookings'].map((item) => (
+        {['Upcoming', 'Past', 'Cancelled', 'All bookings'].map((item) => (
           <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>
             {item}
           </button>
@@ -213,7 +322,9 @@ export function Bookings() {
           <article key={b.id} className="surface history-item">
             <img src={b.concert.artwork} alt="" />
             <div>
-              <p className="reference">{b.id}</p>
+              <p className="reference">
+                {b.id} {b.status === 'cancelled' && ' · Cancelled'}
+              </p>
               <h2>{b.concert.name}</h2>
               <EventInfo concert={b.concert} />
               <p className="booked-seats">{ticketSeatGroups(b.seats).join('  /  ')}</p>
@@ -223,13 +334,15 @@ export function Bookings() {
                 {money(b.total)} <Paid booking={b} />
               </div>
               <Link className="btn btn-primary" to={'/bookings/' + b.id}>
-                View Ticket
+                {b.status === 'cancelled' ? 'View details' : 'View Ticket'}
                 <ArrowRight />
               </Link>
-              <Link className="text-link" to={'/bookings/' + b.id} state={{ print: true }}>
-                <Download />
-                Download Ticket
-              </Link>
+              {b.status !== 'cancelled' && (
+                <Link className="text-link" to={'/bookings/' + b.id} state={{ print: true }}>
+                  <Download />
+                  Download Ticket
+                </Link>
+              )}
             </div>
           </article>
         ))

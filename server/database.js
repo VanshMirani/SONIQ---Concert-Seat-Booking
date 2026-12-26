@@ -1,148 +1,110 @@
-import { mkdirSync, readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import pg from 'pg'
+import { seedConcerts } from './seed.js'
 
-const defaultPath = fileURLToPath(new URL('../data/soniq.sqlite', import.meta.url))
-const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')
-
-const users = [
-  [1, 'Vansh Mirani', 'vansh@soniq.example', '+91 ••••• ••271'],
-  [2, 'Richa Rupareliya', 'richa@soniq.example', '+91 ••••• ••538'],
-  [3, 'Rajveer Gill', 'rajveer@soniq.example', '+91 ••••• ••649'],
-]
-
-const concerts = [
-  [
-    'neon-nights',
-    'Neon Nights',
-    'Nova Vale',
-    '2027-02-27T19:00',
-    'Ahmedabad',
-    'GIFT City Grounds',
-    150,
-    'Electronic',
-    1,
-    'Nova Vale brings a wall of modular synths to Ahmedabad for one night under the stars. The set builds from slow, shimmering loops into a full live electronic show, with a canopy of lasers moving in time with the crowd.',
-  ],
-  [
-    'electric-horizon',
-    'Electric Horizon',
-    'Atlas Nine',
-    '2027-03-13T18:30',
-    'Mumbai',
-    'Jio World Garden',
-    180,
-    'EDM',
-    1,
-    'Catch the last of the Mumbai sun with Atlas Nine. The duo opens with a sunset house set before switching to the soaring melodies and festival drops of their new live show.',
-  ],
-  [
-    'midnight-frequencies',
-    'Midnight Frequencies',
-    'Mira Sol',
-    '2027-03-20T20:00',
-    'New Delhi',
-    'The Piano Man',
-    120,
-    'R&B',
-    1,
-    'Mira Sol takes the stage with a four-piece band for an intimate evening of velvet vocals and deep grooves. Hear stripped-back versions of her early singles alongside unreleased songs from her next record.',
-  ],
-  [
-    'bass-republic',
-    'Bass Republic',
-    'District 808',
-    '2027-04-03T19:30',
-    'Bengaluru',
-    'NICE Grounds',
-    165,
-    'Hip-Hop',
-    0,
-    'Bengaluru’s District 808 brings its underground cyphers out into the open. Expect a rotating cast of MCs, live beatmaking and a closing freestyle built from audience requests.',
-  ],
-  [
-    'echoes-unplugged',
-    'Echoes Unplugged',
-    'Aara Sen',
-    '2027-04-17T18:00',
-    'Hyderabad',
-    'Shilparamam',
-    105,
-    'Acoustic',
-    0,
-    'Join Aara Sen for an acoustic evening in the gardens of Shilparamam. A small string ensemble accompanies her fingerpicked guitar as she shares the stories behind her most personal songs.',
-  ],
-  [
-    'beyond-the-sound',
-    'Beyond The Sound',
-    'The Static Lines',
-    '2027-05-01T19:00',
-    'Pune',
-    'Mahalaxmi Lawns',
-    135,
-    'Indie Rock',
-    0,
-    'The Static Lines close their India tour on the lawns in Pune. Sing along to jangling guitar anthems, hear the new album live and stay for an encore picked by the crowd.',
-  ],
-]
-
-const sections = [
-  ['AB', 'VIP', 499900],
-  ['CDE', 'Premium', 299900],
-  ['FGH', 'Gold', 199900],
-  ['IJ', 'Silver', 99900],
-]
-
-function seed(db) {
-  const addUser = db.prepare(
-    'INSERT INTO users (id, name, email, phone) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
-  )
-  for (const user of users) addUser.run(...user)
-  const addConcert = db.prepare(`
-    INSERT INTO concerts (id, name, performer, starts_at, city, venue, duration_minutes, genre, featured, description, artwork)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-  const addSeat = db.prepare(`
-    INSERT INTO seats (concert_id, id, row, number, category, price)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(concert_id, id) DO NOTHING`)
-
-  for (const [id, name, performer, start, ...details] of concerts) {
-    addConcert.run(id, name, performer, Date.parse(start + ':00+05:30'), ...details, '/art/' + id + '.webp')
-    for (const [rows, category, price] of sections) {
-      for (const row of rows) {
-        for (let number = 1; number <= 12; number++) {
-          addSeat.run(id, row + number, row, number, category, price)
-        }
-      }
-    }
-  }
+function safeInteger(value) {
+  const number = Number(value)
+  if (!Number.isSafeInteger(number)) throw new RangeError('Database integer exceeds the safe JS range.')
+  return number
 }
 
-// DatabaseSync callbacks must stay synchronous. Never hold the writer lock over I/O.
-export function transaction(db, write, callback) {
-  db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN')
+// Application dates, counts and totals are all safe integers. Limit this
+// conversion to SONIQ's pool instead of changing pg's global type parsers.
+const types = {
+  getTypeParser(oid, format) {
+    if (oid === pg.types.builtins.INT8 && format !== 'binary') return safeInteger
+    return pg.types.getTypeParser(oid, format)
+  },
+}
+
+export function openDatabase(connectionString = process.env.DATABASE_URL, { schema, max = 10 } = {}) {
+  if (!connectionString || !URL.canParse(connectionString)) {
+    throw new Error('Set DATABASE_URL to a PostgreSQL connection URL.')
+  }
+  const url = new URL(connectionString)
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw new Error('Use a PostgreSQL URL.')
+  if (schema && !/^[a-z][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid schema.')
+
+  const host = url.searchParams.getAll('host').at(-1) || url.hostname
+  const local = host.startsWith('/') || ['localhost', '127.0.0.1', '[::1]'].includes(host)
+  const useTLS = !local || ['require', 'verify-ca', 'verify-full'].includes(url.searchParams.get('sslmode'))
+  // pg otherwise lets URL query parameters override certificate validation.
+  for (const key of ['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) {
+    url.searchParams.delete(key)
+  }
+  if (schema) url.searchParams.set('options', '-c search_path=' + schema)
+  const ca = process.env.DATABASE_CA_CERT?.replaceAll('\\n', '\n')
+  const pool = new pg.Pool({
+    connectionString: url.toString(),
+    types,
+    max,
+    ssl: useTLS ? { rejectUnauthorized: true, ...(ca && { ca }) } : false,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    statement_timeout: 30_000,
+    lock_timeout: 8_000,
+    idle_in_transaction_session_timeout: 30_000,
+    application_name: 'soniq',
+  })
+  pool.on('error', (error) => console.error('Idle database connection closed.', error.code))
+  return pool
+}
+
+// All statements, including rollback, must run on the same physical connection.
+export async function transaction(pool, work) {
+  const client = await pool.connect()
+  let discard = false
   try {
-    const result = callback()
-    db.exec('COMMIT')
+    await client.query('BEGIN')
+    const result = await work(client)
+    await client.query('COMMIT')
     return result
   } catch (error) {
-    if (db.isTransaction !== false) db.exec('ROLLBACK')
+    try {
+      await client.query('ROLLBACK')
+    } catch {
+      discard = true
+    }
     throw error
+  } finally {
+    client.release(discard)
   }
 }
 
-export function openDatabase(path = defaultPath) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-  const db = new DatabaseSync(path)
-  try {
-    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
-    transaction(db, true, () => {
-      db.exec(schema)
-      seed(db)
-    })
-    return db
-  } catch (error) {
-    db.close()
-    throw error
-  }
+// Append new migration files here. Never silently apply a modified migration
+// to an existing database or partially initialize two replicas at the same time.
+const migrations = ['schema.sql', 'commerce.sql']
+export async function migrate(pool) {
+  return transaction(pool, async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('soniq.migrate'), hashtext(current_schema()))")
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`)
+    const applied = await client.query('SELECT version, checksum FROM schema_migrations')
+    const pending = []
+    for (const version of migrations) {
+      const sql = readFileSync(new URL(version, import.meta.url), 'utf8')
+      const checksum = createHash('sha256').update(sql.replaceAll('\r\n', '\n')).digest('hex')
+      const previous = applied.rows.find((row) => row.version === version)
+      if (previous) {
+        if (previous.checksum !== checksum) throw new Error('Migration checksum mismatch for ' + version)
+        continue
+      }
+      await client.query(sql)
+      await client.query('INSERT INTO schema_migrations(version, checksum) VALUES ($1,$2)', [
+        version,
+        checksum,
+      ])
+      pending.push(version)
+    }
+    return pending
+  })
+}
+
+export function seed(pool) {
+  return transaction(pool, seedConcerts)
 }

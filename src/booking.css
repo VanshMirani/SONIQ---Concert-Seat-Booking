@@ -987,3 +987,74 @@
     display: none;
   }
 }
+.ticket + .ticket {
+  margin-top: 22px;
+}
+.ticket-stub code {
+  font: 11px/1.4 monospace;
+  color: #c8c3de;
+  max-width: 170px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin-top: 12px;
+}
+.ticket-policy {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  margin: 20px auto 0;
+  max-width: 810px;
+  padding: 18px;
+  border-radius: 16px;
+  background: #161521;
+  border: 1px solid var(--line);
+  color: #c8c6d9;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ticket-policy b,
+.ticket-policy h3 {
+  color: white;
+}
+.cancel-controls {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cancel-controls .btn-primary {
+  background: #b72861;
+}
+.history .tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+@media (max-width: 660px) {
+  .history .tabs button {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .ticket-stub code {
+    grid-column: 1/-1;
+    max-width: 100%;
+    margin: 0;
+  }
+  .ticket-policy span {
+    min-width: 0;
+  }
+  .ticket-stub {
+    min-width: 0;
+  }
+}
+@media print {
+  .ticket + .ticket {
+    break-before: page;
+    margin-top: 0;
+  }
+  .ticket-stub code {
+    white-space: normal;
+  }
+}

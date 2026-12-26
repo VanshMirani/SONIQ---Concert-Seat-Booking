@@ -1,114 +1,107 @@
-import { createHash, randomBytes } from 'node:crypto'
 import express from 'express'
-import { openDatabase, transaction } from './database.js'
+import helmet from 'helmet'
+import { rateLimit } from 'express-rate-limit'
 import { ApiError, getConcert, listConcerts, seatMap } from './catalog.js'
-import { createBoxOffice } from './box-office.js'
+import { registerAuth } from './auth.js'
+import { registerCommerce } from './box-office.js'
+import { registerAdmin } from './admin.js'
 
-const hash = (token) => createHash('sha256').update(token).digest('hex')
-
-export function createApp({ dbPath, now = Date.now, cleanupIntervalMs = 15000 } = {}) {
+export function createApp({
+  pool,
+  now = Date.now,
+  cleanupIntervalMs = 15000,
+  gateway = null,
+  sendReset = null,
+  secure = false,
+  origin = null,
+  proxy = false,
+} = {}) {
+  if (!pool) throw new Error('A PostgreSQL pool is required.')
   const app = express()
-  const db = openDatabase(dbPath)
-  const tickets = createBoxOffice(db, now)
-  tickets.sweep()
-  const timer =
-    cleanupIntervalMs > 0
-      ? setInterval(() => {
-          try {
-            tickets.sweep()
-          } catch (error) {
-            console.error('Could not clean up expired holds. Retrying on next sweep.', error)
-          }
-        }, cleanupIntervalMs).unref()
-      : null
-  app.locals.db = db
-  app.locals.close = () => {
-    clearInterval(timer)
-    db.close()
-  }
-
-  const api = express.Router()
-  app.disable('x-powered-by')
+  if (proxy) app.set('trust proxy', 1)
   app.disable('etag')
+  app.use(
+    helmet({
+      strictTransportSecurity: secure ? undefined : false,
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+      referrerPolicy: { policy: 'no-referrer' },
+      contentSecurityPolicy: {
+        directives: {
+          'default-src': ["'self'"],
+          'object-src': ["'none'"],
+          'frame-ancestors': ["'none'"],
+          'script-src': ["'self'", 'https://checkout.razorpay.com'],
+          'connect-src': ["'self'", 'https://*.razorpay.com'],
+          'frame-src': ['https://*.razorpay.com'],
+          'img-src': ["'self'", 'data:', 'blob:', 'https://*.razorpay.com'],
+          'upgrade-insecure-requests': secure ? [] : null,
+        },
+      },
+    }),
+  )
+  const api = express.Router()
   app.use('/api', api)
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.path !== '/payments/webhook') {
+      const allowed = origin || req.protocol + '://' + req.get('host')
+      if ((req.get('origin') && req.get('origin') !== allowed) || req.get('sec-fetch-site') === 'cross-site')
+        throw new ApiError(403, 'ORIGIN', 'Cross-site request blocked.')
+      if (req.get('content-length') > 0 && !req.is('application/json'))
+        throw new ApiError(415, 'JSON_ONLY', 'Send a JSON request.')
+    }
     next()
   })
-  api.use(express.json({ limit: '8kb' }))
-
-  function session(req, res, next) {
-    const token = /^Bearer ([a-zA-Z0-9_-]{43})$/i.exec(req.get('Authorization'))?.[1]
-    const user =
-      token &&
-      db
-        .prepare(
-          `
-      SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
-        )
-        .get(hash(token))
-    if (!user) throw new ApiError(401, 'UNAUTHORIZED', 'Please select a demo user.')
-    req.user = user
-    next()
-  }
-
-  api.get('/health', (req, res) => {
-    db.prepare('SELECT 1').get()
+  api.get('/health', async (req, res) => {
+    await pool.query('SELECT 1')
     res.json({ status: 'ok', serverTime: now() })
   })
-  api.get('/users', (req, res) => {
-    res.json(db.prepare('SELECT * FROM users ORDER BY id').all())
-  })
-  api.post('/demo-session', (req, res) => {
-    const userId = req.body?.userId
-    if (!Number.isSafeInteger(userId)) throw new ApiError(400, 'INVALID_USER', 'Select a valid demo user.')
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
-    if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'Demo user not found.')
-    const token = randomBytes(32).toString('base64url')
-    db.prepare('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(
-      hash(token),
-      userId,
-      now(),
-    )
-    res.status(201).json({ token, user })
-  })
-
-  api.get('/concerts', (req, res) => res.json(listConcerts(db, now())))
-  api.get('/concerts/:id', (req, res) => res.json(getConcert(db, now(), req.params.id)))
-  api.get('/concerts/:id/seats', session, (req, res) => {
-    res.json(transaction(db, false, () => seatMap(db, now(), req.params.id, req.user.id)))
-  })
-
-  api.post('/holds', session, (req, res) => {
-    res.status(201).json(tickets.reserve(req.user, req.body ?? {}))
-  })
-  api.get('/holds/:id', session, (req, res) => res.json(tickets.hold(req.user, req.params.id)))
-  api.delete('/holds/:id', session, (req, res) => res.json(tickets.cancel(req.user, req.params.id)))
-  api.post('/payments/confirm', session, (req, res) => res.json(tickets.confirm(req.user, req.body ?? {})))
-  api.get('/bookings', session, (req, res) => res.json(tickets.history(req.user)))
-  api.get('/bookings/:id', session, (req, res) => res.json(tickets.booking(req.user, req.params.id)))
-
+  api.use(
+    rateLimit({
+      limit: 360,
+      windowMs: 60000,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please wait a minute.' } },
+    }),
+  )
+  api.use('/admin/concerts', express.json({ limit: '6mb' }))
+  api.use(
+    express.json({
+      limit: '256kb',
+      verify(req, res, buffer) {
+        if (req.path === '/payments/webhook') req.rawBody = buffer
+      },
+    }),
+  )
+  const auth = registerAuth(api, { pool, now, sendReset, secure })
+  api.get('/concerts', async (req, res) => res.json(await listConcerts(pool, now())))
+  api.get('/concerts/:id', async (req, res) => res.json(await getConcert(pool, now(), req.params.id)))
+  api.get('/concerts/:id/seats', auth.identify, async (req, res) =>
+    res.json(await seatMap(pool, now(), req.params.id, req.user?.id)),
+  )
+  registerAdmin(api, { pool, now, ...auth })
+  const stop = registerCommerce(api, { pool, now, cleanupIntervalMs, gateway, ...auth })
+  app.locals.close = () => stop?.()
+  app.locals.pool = pool
   api.use(() => {
     throw new ApiError(404, 'NOT_FOUND', 'Unknown API endpoint.')
   })
   api.use((error, req, res, next) => {
-    if (error instanceof ApiError) {
+    if (res.headersSent) return next(error)
+    if (error instanceof ApiError)
       return res.status(error.status).json({ error: { code: error.code, message: error.message } })
-    }
-    if (error.status >= 400 && error.status < 500) {
+    if (error.status >= 400 && error.status < 500)
       return res
         .status(error.status)
         .json({ error: { code: 'BAD_REQUEST', message: 'Please check the request format and size.' } })
-    }
-    if (error.errcode === 5) {
+    if (['40001', '40P01', '55P03'].includes(error.code))
       return res
-        .status(503)
-        .json({ error: { code: 'BUSY', message: 'The box office is busy. Please try again.' } })
-    }
-    console.error(error)
-    return res
-      .status(500)
-      .json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } })
+        .status(409)
+        .json({ error: { code: 'BUSY', message: 'Inventory changed. Please try again.' } })
+    // Never serialize database errors or SDK payloads to clients or logs.
+    console.error('SONIQ request failed', req.method, req.route?.path, error.code || error.name)
+    res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } })
   })
   return app
 }

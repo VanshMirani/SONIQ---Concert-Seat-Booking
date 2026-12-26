@@ -13,3 +13,11 @@ data/
 .vite/
 playwright-report/
 test-results/
+*.pem
+*.key
+*.p12
+*.dump
+pgdata/
+*.har
+*.webm
+playwright/.auth/

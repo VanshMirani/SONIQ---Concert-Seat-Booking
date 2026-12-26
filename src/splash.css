@@ -6,7 +6,7 @@
   justify-items: center;
   align-content: center;
   pointer-events: none;
-  background: #020205;
+  background: radial-gradient(ellipse 47% 44% at 50% 53%, #160e29 0%, #020205 100%);
   isolation: isolate;
   overflow: hidden;
   animation: intro-exit 0.32s ease-in 1.47s both;
@@ -51,7 +51,7 @@
   height: 25%;
   fill: none;
   stroke-width: 1;
-  filter: drop-shadow(0 0 9px #914aff);
+  filter: drop-shadow(0 0 5px #914aff);
   animation: intro-ribbon 1.36s 0.13s cubic-bezier(0.16, 0.73, 0.1, 1) both;
 }
 @keyframes intro-spotlights {
@@ -90,7 +90,7 @@
   width: 5px;
   border-radius: 4px;
   background: #22d3ee;
-  animation: intro-beat 0.38s infinite ease-in-out alternate;
+  animation: intro-beat 0.46s infinite ease-in-out alternate;
 }
 @keyframes intro-beat {
   from {

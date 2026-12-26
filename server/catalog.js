@@ -6,69 +6,82 @@ export class ApiError extends Error {
   }
 }
 
-// Reads use a WAL snapshot. Ignore expired holds even between sweeper runs,
-// so polling never has to compete with the checkout writer for a lock.
-export function listConcerts(db, now, id = null) {
-  const rows = db
-    .prepare(
-      `
-    SELECT c.id, c.name, c.performer, c.starts_at AS startsAt, c.city, c.venue,
-      c.duration_minutes AS durationMinutes, c.genre, c.description, c.artwork,
-      c.featured, s.category, s.price, COUNT(*) AS capacity,
-      COUNT(*) FILTER (WHERE s.booking_id IS NULL AND h.id IS NULL) AS available
-    FROM concerts c
-    JOIN seats s ON s.concert_id = c.id
-    LEFT JOIN holds h ON h.id = s.hold_id AND h.status = 'active' AND h.expires_at > ?
-    WHERE (? IS NULL OR c.id = ?)
-    GROUP BY c.id, s.category, s.price
-    ORDER BY c.starts_at, s.price DESC`,
-    )
-    .all(now, id, id)
+const eventFields = `
+  c.id, c.name, c.performer, c.starts_at AS "startsAt", c.city, c.venue,
+  c.duration_minutes AS "durationMinutes", c.genre, c.description, c.artwork,
+  c.featured, c.trending, c.status, c.cancellation_hours AS "cancellationHours",
+  c.refund_percent AS "refundPercent"`
 
-  const concerts = new Map()
-  for (const { category, price, capacity, available, featured, ...event } of rows) {
-    if (!concerts.has(event.id)) {
-      concerts.set(event.id, {
-        ...event,
-        featured: Boolean(featured),
-        categories: [],
-        availableSeats: 0,
-        totalSeats: 0,
-      })
-    }
-    const concert = concerts.get(event.id)
-    concert.categories.push({ name: category, price, availableSeats: available })
-    concert.availableSeats += available
-    concert.totalSeats += capacity
-    // Rows arrive in descending price order. Keep the cheapest tier that
-    // still has a seat, or the normal entry price if the show is sold out.
-    if (available || concert.availableSeats === 0) concert.startingPrice = price
+function summarize(event, tiers) {
+  const totalSeats = tiers.reduce((n, tier) => n + tier.capacity, 0)
+  const availableSeats = tiers.reduce((n, tier) => n + tier.availableSeats, 0)
+  const eligible = availableSeats ? tiers.filter((t) => t.availableSeats > 0) : tiers
+  return {
+    ...event,
+    categories: tiers,
+    totalSeats,
+    availableSeats,
+    startingPrice: eligible.length ? Math.min(...eligible.map((tier) => tier.price)) : 0,
   }
-  return [...concerts.values()]
 }
 
-export function getConcert(db, now, id) {
-  const concert = listConcerts(db, now, id)[0]
+// Read only published inventory unless called by a trusted internal consumer.
+// An expired hold is already available even if the sweeper has not run yet.
+export async function listConcerts(db, now, id = null, includeHidden = false) {
+  const { rows } = await db.query(
+    `SELECT ${eventFields}, s.category, s.price, count(*) AS capacity,
+       count(*) FILTER (WHERE s.booking_id IS NULL AND h.id IS NULL) AS available
+     FROM concerts c
+     JOIN seats s ON s.concert_id = c.id
+     LEFT JOIN holds h ON h.id = s.hold_id AND h.status = 'active' AND h.expires_at > $1
+     WHERE ($2::text IS NULL OR c.id = $2) AND ($3::boolean OR c.status = 'published')
+     GROUP BY c.id, s.category, s.price
+     ORDER BY c.starts_at, c.id, min(s.row)`,
+    [now, id, includeHidden],
+  )
+  const concerts = new Map()
+  for (const { category, price, capacity, available, ...event } of rows) {
+    if (!concerts.has(event.id)) concerts.set(event.id, { event, tiers: [] })
+    concerts.get(event.id).tiers.push({ name: category, price, capacity, availableSeats: available })
+  }
+  return [...concerts.values()].map(({ event, tiers }) => summarize(event, tiers))
+}
+
+function requireConcert(concert) {
   if (!concert) throw new ApiError(404, 'CONCERT_NOT_FOUND', 'We couldn’t find that concert.')
   return concert
 }
 
-export function seatMap(db, now, id, userId) {
-  const concert = getConcert(db, now, id)
-  const seats = db
-    .prepare(
-      `
-    SELECT s.id, s.row, s.number, s.category, s.price,
-      CASE WHEN s.booking_id IS NOT NULL THEN 'booked'
-           WHEN h.user_id = ? THEN 'mine'
-           WHEN h.id IS NOT NULL THEN 'held'
-           ELSE 'available' END AS status,
-      CASE WHEN h.user_id = ? THEN h.id END AS holdId,
-      CASE WHEN h.user_id = ? THEN h.expires_at END AS expiresAt
-    FROM seats s
-    LEFT JOIN holds h ON h.id = s.hold_id AND h.status = 'active' AND h.expires_at > ?
-    WHERE s.concert_id = ? ORDER BY s.row, s.number`,
-    )
-    .all(userId, userId, userId, now, id)
-  return { concert, seats, serverTime: now }
+export async function getConcert(db, now, id, includeHidden = false) {
+  return requireConcert((await listConcerts(db, now, id, includeHidden))[0])
+}
+
+export async function seatMap(db, now, id, userId = null) {
+  // Fetch the labels, live flags and metadata in a single PostgreSQL snapshot.
+  // No second query can observe a different inventory while the map is being built.
+  const { rows } = await db.query(
+    `SELECT ${eventFields}, json_agg(json_build_object(
+        'id', s.id, 'row', s.row, 'number', s.number, 'category', s.category, 'price', s.price,
+        'status', CASE WHEN s.booking_id IS NOT NULL THEN 'booked'
+                       WHEN h.user_id = $1 THEN 'mine'
+                       WHEN h.id IS NOT NULL THEN 'held'
+                       ELSE 'available' END,
+        'holdId', CASE WHEN h.user_id = $1 THEN h.id END,
+        'expiresAt', CASE WHEN h.user_id = $1 THEN h.expires_at END
+       ) ORDER BY s.row, s.number) AS seats
+     FROM concerts c JOIN seats s ON s.concert_id = c.id
+     LEFT JOIN holds h ON h.id = s.hold_id AND h.status = 'active' AND h.expires_at > $2
+     WHERE c.id = $3 AND c.status = 'published' GROUP BY c.id`,
+    [userId, now, id],
+  )
+  const { seats, ...event } = requireConcert(rows[0])
+  const tiers = new Map()
+  for (const { category, price, status } of seats) {
+    const key = category + ':' + price
+    if (!tiers.has(key)) tiers.set(key, { name: category, price, capacity: 0, availableSeats: 0 })
+    const tier = tiers.get(key)
+    tier.capacity++
+    if (status === 'available') tier.availableSeats++
+  }
+  return { concert: summarize(event, [...tiers.values()]), seats, serverTime: now }
 }
