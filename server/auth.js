@@ -167,7 +167,7 @@ export function registerAuth(api, { pool, now, sendReset, secure }) {
     const token = makeToken()
     const user = await transaction(pool, async (client) => {
       const { rows } = await client.query(
-        `SELECT ${publicFields} FROM users WHERE id=$1 AND password_hash=$2 AND NOT disabled FOR UPDATE`,
+        `SELECT ${publicFields} FROM users WHERE id=$1 AND password_hash=$2 AND NOT disabled`,
         [match.id, match.password_hash],
       )
       if (!rows[0]) throw denied
@@ -199,7 +199,7 @@ export function registerAuth(api, { pool, now, sendReset, secure }) {
     const token = makeToken()
     const saved = await transaction(pool, async (client) => {
       const { rows } = await client.query(
-        'SELECT id FROM users WHERE email=$1 AND password_hash IS NOT NULL AND NOT disabled FOR UPDATE',
+        'SELECT id FROM users WHERE email=$1 AND password_hash IS NOT NULL AND NOT disabled',
         [email],
       )
       if (!rows.length) return false
@@ -232,7 +232,7 @@ export function registerAuth(api, { pool, now, sendReset, secure }) {
     await transaction(pool, async (client) => {
       const { rows } = await client.query(
         `SELECT u.id FROM users u JOIN password_resets r ON r.user_id=u.id
-        WHERE r.token_hash=$1 AND NOT u.disabled FOR UPDATE OF u`,
+        WHERE r.token_hash=$1 AND NOT u.disabled`,
         [hash(token)],
       )
       if (!rows.length) throw expired

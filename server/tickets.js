@@ -94,16 +94,9 @@ export async function queueRefund(client, now, { bookingId = null, paymentId, pr
   return refund?.id
 }
 
-// Locking the booking also serializes cancellation with check-in, even across
-// different seats on the same ticket. Keep the historical assignments intact.
+// The write transaction serializes cancellation with check-in across all seats
+// on the same ticket. Keep the historical assignments intact.
 async function cancelBooking(client, id, user, now, reason, refundedExternally = false) {
-  const event = await client.query(
-    `SELECT c.id FROM concerts c JOIN bookings b ON b.concert_id=c.id
-    WHERE b.id=$1 FOR SHARE OF c`,
-    [id],
-  )
-  if (!event.rowCount) throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Ticket not found.')
-  await client.query('SELECT id FROM bookings WHERE id=$1 FOR UPDATE', [id])
   const booking = await bookingDetails(client, id, user, now)
   if (booking.status === 'cancelled') return null
   const customer = reason === 'customer'
@@ -123,8 +116,8 @@ async function cancelBooking(client, id, user, now, reason, refundedExternally =
     ? booking.seats.filter((s) => s.checkedInAt !== null).map((s) => s.id)
     : []
   const freed = await client.query(
-    'UPDATE seats SET booking_id=NULL WHERE booking_id=$1 AND id<>ALL($2::text[])',
-    [id, occupied],
+    'UPDATE seats SET booking_id=NULL WHERE booking_id=$1 AND id NOT IN (SELECT value FROM json_each($2))',
+    [id, JSON.stringify(occupied)],
   )
   const invalidated = await client.query(
     'UPDATE booking_seats SET released_at=$2 WHERE booking_id=$1 AND released_at IS NULL',
@@ -170,7 +163,7 @@ export async function recordProviderRefund(pool, now, refund) {
 async function cancelConcert(client, id, now) {
   const {
     rows: [concert],
-  } = await client.query('SELECT * FROM concerts WHERE id=$1 FOR UPDATE', [id])
+  } = await client.query('SELECT * FROM concerts WHERE id=$1', [id])
   if (!concert) throw new ApiError(404, 'CONCERT_NOT_FOUND', 'Concert not found.')
   if (concert.status === 'cancelled') return { cancelledBookings: 0, refunds: [] }
   if (concert.starts_at + concert.duration_minutes * 60000 <= now())
@@ -201,7 +194,7 @@ async function checkIn(client, now, user, { concertId, code }) {
     throw new ApiError(400, 'INVALID_TICKET', 'Choose an event and enter the ticket code.')
   const {
     rows: [concert],
-  } = await client.query('SELECT * FROM concerts WHERE id=$1 FOR SHARE', [concertId])
+  } = await client.query('SELECT * FROM concerts WHERE id=$1', [concertId])
   if (!concert) throw new ApiError(404, 'CONCERT_NOT_FOUND', 'Concert not found.')
   const {
     rows: [ticket],
@@ -211,7 +204,7 @@ async function checkIn(client, now, user, { concertId, code }) {
     FROM booking_seats bs JOIN bookings b ON b.id=bs.booking_id
     JOIN holds h ON h.id=b.hold_id JOIN users u ON u.id=h.user_id
     JOIN seats s ON s.concert_id=bs.concert_id AND s.id=bs.seat_id
-    WHERE bs.ticket_code=$1 FOR UPDATE OF b`,
+    WHERE bs.ticket_code=$1`,
     [code.trim().toLowerCase()],
   )
   if (!ticket) throw new ApiError(404, 'INVALID_TICKET', 'No ticket matches this code.')
@@ -243,7 +236,6 @@ export function registerTickets(api, { pool, roles, session, now }, processRefun
   const admin = roles('admin')
   api.get('/bookings', session, async (req, res) => {
     const list = await transaction(pool, async (client) => {
-      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
       const { rows } = await client.query(
         `SELECT b.id FROM bookings b JOIN holds h ON h.id=b.hold_id
         WHERE h.user_id=$1 ORDER BY b.created_at DESC,b.id`,
@@ -257,10 +249,7 @@ export function registerTickets(api, { pool, roles, session, now }, processRefun
   })
   api.get('/bookings/:id', session, async (req, res) => {
     res.json(
-      await transaction(pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        return bookingDetails(client, req.params.id, req.user, now)
-      }),
+      await transaction(pool, (client) => bookingDetails(client, req.params.id, req.user, now)),
     )
   })
   function cancel(reason) {
@@ -299,8 +288,8 @@ export function registerTickets(api, { pool, roles, session, now }, processRefun
     const {
       rows: [stats],
     } = await pool.query(
-      `SELECT count(*) FILTER(WHERE released_at IS NULL)::int AS sold,
-      count(ci.booking_id) FILTER (WHERE released_at IS NULL)::int AS "checkedIn" FROM booking_seats bs
+      `SELECT count(*) FILTER(WHERE released_at IS NULL) AS sold,
+      count(ci.booking_id) FILTER (WHERE released_at IS NULL) AS "checkedIn" FROM booking_seats bs
       LEFT JOIN checkins ci ON ci.booking_id=bs.booking_id AND ci.seat_id=bs.seat_id WHERE bs.concert_id=$1`,
       [id],
     )

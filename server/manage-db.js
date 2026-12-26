@@ -15,7 +15,7 @@ try {
     console.log('Legacy users are disabled. Demo sessions were excluded and outstanding leases released.')
   }
 } catch (error) {
-  // A PostgreSQL detail field may include customer information.
+  // Database details may include customer information.
   console.error('Database operation failed:', error.code || error.message)
   process.exitCode = 1
 } finally {

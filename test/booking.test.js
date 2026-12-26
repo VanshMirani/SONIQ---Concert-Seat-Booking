@@ -46,8 +46,7 @@ async function fixture(t, cleanupIntervalMs = 0) {
       await app.restart()
       return { ...client(app), login: () => app.login(first) }
     },
-    // Independent HTTP servers and connection pools share only their
-    // PostgreSQL schema. async pg queries contend on actual database locks.
+    // Independent HTTP servers use separate connections to the same SQLite file.
     async withPeer(run) {
       const peer = await app.peer()
       try {
@@ -65,16 +64,17 @@ async function fixture(t, cleanupIntervalMs = 0) {
 
 const byId = (seats, id) => seats.find((seat) => seat.id === id)
 
-describe('SONIQ HTTP API with persistent PostgreSQL', () => {
-  test('boots with PostgreSQL constraints, protected identities and complete concert inventories', async (t) => {
+describe('SONIQ HTTP API with persistent SQLite', () => {
+  test('boots with SQLite constraints, protected identities and complete concert inventories', async (t) => {
     const { request, first, seats, db } = await fixture(t)
     await request('/health')
-    const info = await db.query(
-      "SELECT current_setting('lock_timeout') AS timeout, current_schema() AS schema",
-    )
-    assert.notEqual(info.rows[0].timeout, '0')
-    assert.match(info.rows[0].schema, /^soniq_test_/)
-    await assert.rejects(db.query("INSERT INTO favourites VALUES (999999, 'neon-nights')"), { code: '23503' })
+    const info = await db.query("SELECT file FROM pragma_database_list WHERE name='main'")
+    assert.match(info.rows[0].file, /soniq-test-[^/\\]+[/\\]fixture\.sqlite$/)
+    assert.ok((await db.query('PRAGMA busy_timeout')).rows[0].timeout > 0)
+    assert.equal((await db.query('PRAGMA foreign_keys')).rows[0].foreign_keys, 1)
+    await assert.rejects(db.query("INSERT INTO favourites VALUES (999999, 'neon-nights')"), {
+      errcode: 787, // SQLITE_CONSTRAINT_FOREIGNKEY
+    })
     await request('/users', first, null, 404)
     await request('/demo-session', null, { userId: 1 }, 404)
     assert.equal((await db.query('SELECT COUNT(*) AS n FROM users')).rows[0].n, 2)
@@ -160,7 +160,7 @@ describe('SONIQ HTTP API with persistent PostgreSQL', () => {
     assert.equal(await count('hold_seats'), 1)
   })
 
-  test('twenty competing requests across two PostgreSQL pools admit exactly one winner', async (t) => {
+  test('twenty competing requests across two SQLite connections admit exactly one winner', async (t) => {
     const main = await fixture(t)
     await main.withPeer(async (peer) => {
       const users = [main.first, main.second, (await main.signup()).cookie]
@@ -423,7 +423,8 @@ describe('SONIQ HTTP API with persistent PostgreSQL', () => {
     const { first, reserve, pay, count, seats, db } = await fixture(t)
     const hold = await reserve(first, ['I1', 'I2'])
     const key = { idempotencyKey: randomUUID() }
-    await db.query("ALTER TABLE booking_seats ADD CONSTRAINT fail_assignment CHECK (seat_id <> 'I2')")
+    await db.query(`CREATE TRIGGER fail_assignment BEFORE INSERT ON booking_seats
+      WHEN NEW.seat_id='I2' BEGIN SELECT RAISE(ABORT, 'Injected assignment failure'); END`)
     const log = t.mock.method(console, 'error', () => {}) // Suppress the expected server error.
     await pay(first, hold, 500, key)
     log.mock.restore()
@@ -432,22 +433,20 @@ describe('SONIQ HTTP API with persistent PostgreSQL', () => {
     assert.equal(await count('booking_seats'), 0)
     const map = await seats(first)
     for (const id of ['I1', 'I2']) assert.equal(byId(map, id).holdId, hold.id)
-    await db.query('ALTER TABLE booking_seats DROP CONSTRAINT fail_assignment')
+    await db.query('DROP TRIGGER fail_assignment')
     await pay(first, hold, 200, key)
   })
 
-  test('PostgreSQL itself blocks assigning a sold seat to another booking', async (t) => {
+  test('SQLite itself blocks assigning a sold seat to another booking', async (t) => {
     const { first, reserve, pay, db } = await fixture(t)
     await pay(first, await reserve(first, ['C3']))
     const other = await pay(first, await reserve(first, ['C4']))
     await assert.rejects(
-      db.query('INSERT INTO booking_seats(booking_id, concert_id, seat_id, price) VALUES ($1,$2,$3,$4)', [
-        other.id,
-        SHOW,
-        'C3',
-        299900,
-      ]),
-      { code: '23505', constraint: 'one_active_ticket' },
+      db.query(
+        'INSERT INTO booking_seats(booking_id, concert_id, seat_id, price, ticket_code) VALUES ($1,$2,$3,$4,soniq_ticket())',
+        [other.id, SHOW, 'C3', 299900],
+      ),
+      { errcode: 2067, message: /booking_seats\.concert_id, booking_seats\.seat_id/ },
     )
   })
 

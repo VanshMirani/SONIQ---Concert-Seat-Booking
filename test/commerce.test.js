@@ -179,7 +179,8 @@ test('captured after expiry compensates once, even after repeated verification a
 test('a captured payment with a storage error leaves no tickets and queues an idempotent refund', async (t) => {
   const { f, gateway, owner, verify } = await mockCheckout(t)
   const admin = await f.signup('admin')
-  await f.pool.query("ALTER TABLE booking_seats ADD CONSTRAINT reject_test_assignment CHECK(seat_id<>'J5')")
+  await f.pool.query(`CREATE TRIGGER reject_test_assignment BEFORE INSERT ON booking_seats
+    WHEN NEW.seat_id='J5' BEGIN SELECT RAISE(ABORT, 'Injected assignment failure'); END`)
   const refund = gateway.refund.bind(gateway)
   let failedKey
   gateway.refund = async (_payment, _amount, id) => {

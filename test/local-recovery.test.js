@@ -9,33 +9,33 @@ import { startServices } from '../server/index.js'
 import { fixture } from './fixture.js'
 
 test('local recovery rejects hosting, production, SMTP, foreign origins and remote databases', () => {
-  const local = { DATABASE_URL: 'postgresql://localhost/soniq' }
+  const local = { SQLITE_PATH: 'data/fixture.sqlite' }
   checkLocalRecovery(local)
-  checkLocalRecovery({ DATABASE_URL: 'postgresql://localhost/soniq?host=/tmp' })
+  checkLocalRecovery({})
   for (const invalid of [
     { NODE_ENV: 'production' },
     { RENDER: 'true' },
     { SMTP_URL: 'smtp://localhost' },
     { MAIL_FROM: 'test@example.invalid' },
     { APP_ORIGIN: 'https://example.invalid' },
-    { DATABASE_URL: 'postgresql://example.invalid/soniq' },
-    { DATABASE_URL: 'postgresql://localhost/soniq?host=remote.invalid' },
+    { SQLITE_PATH: 'file://example.invalid/soniq.sqlite' },
+    { SQLITE_PATH: '//example.invalid/soniq.sqlite' },
   ]) {
     assert.throws(() => checkLocalRecovery({ ...local, ...invalid }))
   }
 })
 
-test('local recovery rejects malformed database URLs without retaining the input', () => {
+test('local recovery rejects invalid SQLite paths without retaining the input', () => {
   const marker = randomUUID()
   for (const value of [
-    undefined,
-    'postgresql://localhost:bad-port/' + marker,
-    'https://localhost/' + marker,
+    'invalid-' + marker,
+    'file:' + marker + '.sqlite',
+    'https://localhost/' + marker + '.sqlite',
   ]) {
     assert.throws(
-      () => checkLocalRecovery({ DATABASE_URL: value }),
+      () => checkLocalRecovery({ SQLITE_PATH: value }),
       (error) => {
-        assert.equal(error.message, 'Set DATABASE_URL to the local SONIQ database.')
+        assert.equal(error.message, 'Use a local .sqlite file path.')
         assert.equal('input' in error, false)
         assert.equal(inspect(error).includes(marker), false)
         return true

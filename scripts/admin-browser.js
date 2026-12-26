@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { browserFixture } from './browser-fixture.js'
 
 // Exercise the production bundle through a real Chromium browser. All writes
-// are confined to the isolated schema owned and removed by browserFixture.
+// are confined to the private SQLite file owned and removed by browserFixture.
 const { origin, guest: visitor, account, close, restart } = await browserFixture()
 try {
   const { page } = await account('admin', { viewport: { width: 1366, height: 850 } })

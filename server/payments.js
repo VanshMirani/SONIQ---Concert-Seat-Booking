@@ -77,14 +77,14 @@ const refundFields = `id,booking_id AS "bookingId",payment_id AS "paymentId",pro
 
 function refundWorker(pool, gateway, now) {
   return async function processRefund(id, retry = false) {
-    // Lease in PostgreSQL. A crash can be recovered by the next worker using
+    // Lease in SQLite. A crash can be recovered by the next worker using
     // the same key, even if the provider completed the original request.
     const {
       rows: [job],
     } = await pool.query(
       `UPDATE refunds SET status='processing',updated_at=$2,error=NULL
       WHERE id=$1 AND (status='requested' OR (status='failed' AND $3) OR
-        (status='processing' AND updated_at < $2::bigint-30000))
+        (status='processing' AND updated_at < $2-30000))
       RETURNING ${refundFields}`,
       [id, now(), retry],
     )
@@ -153,7 +153,7 @@ export function registerPayments(
       const { total } = await pricedSeats(client, hold, now)
       const {
         rows: [current],
-      } = await client.query('SELECT * FROM payment_orders WHERE hold_id=$1 FOR UPDATE', [holdId])
+      } = await client.query('SELECT * FROM payment_orders WHERE hold_id=$1', [holdId])
       if (current?.status === 'pending')
         throw new ApiError(
           409,
@@ -242,7 +242,7 @@ export function registerPayments(
         // One order can have several attempts. A delayed failure from an old
         // payment must never open Checkout while another awaits capture.
         await client.query(
-          `UPDATE payment_orders o SET status=CASE WHEN EXISTS (
+          `UPDATE payment_orders AS o SET status=CASE WHEN EXISTS (
             SELECT 1 FROM payment_events e WHERE e.order_id=o.order_id
             AND e.status IN ('authorized','pending')
             AND NOT EXISTS (SELECT 1 FROM payment_events done

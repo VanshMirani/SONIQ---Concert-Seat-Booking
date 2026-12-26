@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ApiError } from './catalog.js'
+import { ApiError, insertSection } from './catalog.js'
 import { transaction } from './database.js'
 
 const tiers = ['VIP', 'Premium', 'Gold', 'Silver']
@@ -83,47 +83,42 @@ async function artwork(client, input, previous) {
   return '/api/artwork/' + id
 }
 
-// Compute the editor state from actual inventory. xmin changes on every concert edit.
+// Compute the editor state from actual inventory. The version trigger tracks concert edits.
 async function concerts(client, now, id = null) {
   const result = await client.query(
     `
+    WITH sections AS (
+      SELECT s.concert_id, s.category, min(s.row) AS firstrow, count(DISTINCT s.row) AS rows,
+        max(s.number) AS columns, min(s.price) AS price, count(*) AS capacity,
+        count(*) FILTER (WHERE h.status='active' AND h.expires_at > $1) AS reserved,
+        count(s.booking_id) AS sold, count(ci.booking_id) AS checked_in
+      FROM seats s LEFT JOIN holds h ON h.id=s.hold_id
+      LEFT JOIN checkins ci ON ci.booking_id=s.booking_id AND ci.seat_id=s.id
+      WHERE ($2 IS NULL OR s.concert_id=$2)
+      GROUP BY s.concert_id, s.category
+    )
     SELECT c.id, c.name, c.performer, c.starts_at AS "startsAt", c.city, c.venue,
       c.duration_minutes AS "durationMinutes", c.genre, c.description, c.artwork, c.featured, c.trending,
       c.status, c.cancellation_hours AS "cancellationHours", c.refund_percent AS "refundPercent",
-      c.xmin::text AS version, EXISTS(SELECT 1 FROM holds h WHERE h.concert_id = c.id) AS "layoutLocked",
+      CAST(c.version AS TEXT) AS version, EXISTS(SELECT 1 FROM holds h WHERE h.concert_id = c.id) AS "layoutLocked",
       EXISTS(SELECT 1 FROM bookings b WHERE b.concert_id = c.id) AS "hasBookings",
-      a.sections, a.total, a.reserved, a.sold, a."checkedIn"
-    FROM concerts c
-    JOIN LATERAL (
-      SELECT json_agg(json_build_object('category', category, 'rows', rows, 'columns', columns, 'price', price)
-        ORDER BY firstrow) AS sections,
-        sum(capacity)::int AS total, sum(reserved)::int AS reserved, sum(sold)::int AS sold,
-        sum(checked_in)::int AS "checkedIn"
-      FROM (
-        SELECT s.category, min(s.row) AS firstrow, count(DISTINCT s.row) AS rows, max(s.number) AS columns,
-          min(s.price) AS price, count(*) AS capacity,
-          count(*) FILTER (WHERE h.status='active' AND h.expires_at > $1) AS reserved,
-          count(s.booking_id) AS sold, count(ci.booking_id) AS checked_in
-        FROM seats s LEFT JOIN holds h ON h.id=s.hold_id
-        LEFT JOIN checkins ci ON ci.booking_id=s.booking_id AND ci.seat_id=s.id
-        WHERE s.concert_id=c.id GROUP BY s.category
-      ) stats
-    ) a ON true
-    WHERE ($2::text IS NULL OR c.id=$2)
+      json_group_array(json_object('category', a.category, 'rows', a.rows, 'columns', a.columns, 'price', a.price)
+        ORDER BY a.firstrow) FILTER (WHERE a.category IS NOT NULL) AS sections,
+      sum(a.capacity) AS total, sum(a.reserved) AS reserved, sum(a.sold) AS sold, sum(a.checked_in) AS "checkedIn"
+    FROM concerts c LEFT JOIN sections a ON a.concert_id=c.id
+    WHERE ($2 IS NULL OR c.id=$2)
+    GROUP BY c.id
     ORDER BY c.starts_at, c.id`,
     [now, id],
   )
-  return result.rows
+  return result.rows.map((row) => ({ ...row, sections: JSON.parse(row.sections) }))
 }
 
 async function saveConcert(pool, now, id, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Provide a concert.')
   return transaction(pool, async (client) => {
-    let prev
+    const prev = id ? (await concerts(client, now(), id))[0] : null
     if (id) {
-      // Match the lock order used by reservations and cancellations.
-      await client.query('SELECT id FROM concerts WHERE id=$1 FOR UPDATE', [id])
-      ;[prev] = await concerts(client, now(), id)
       if (!prev) throw new ApiError(404, 'CONCERT_NOT_FOUND', 'Concert not found.')
       if (prev.status === 'cancelled') locked('Cancelled concerts cannot be edited.')
       if (input.version !== prev.version) locked('This event was updated. Refresh before saving.')
@@ -218,12 +213,8 @@ async function saveConcert(pool, now, id, input) {
     if (rebuild) {
       let start = 65
       for (const section of sections) {
-        await client.query(
-          `INSERT INTO seats (concert_id,id,row,number,category,price)
-          SELECT $1, chr(r)||n::text, chr(r), n, $2, $3
-          FROM generate_series($4::int,$5::int) AS r CROSS JOIN generate_series(1,$6::int) AS n`,
-          [concertId, section.category, section.price, start, start + section.rows - 1, section.columns],
-        )
+        const labels = Array.from({ length: section.rows }, (_, i) => String.fromCharCode(start + i))
+        await insertSection(client, concertId, labels, section.columns, section.category, section.price)
         start += section.rows
       }
     } else if (priceChange) {
@@ -255,8 +246,8 @@ async function overview(pool, time, days) {
       (SELECT count(*) FROM booking_seats WHERE released_at IS NOT NULL) AS cancelled,
       (SELECT count(*) FROM checkins JOIN booking_seats USING (booking_id, seat_id)
         WHERE released_at IS NULL) AS attendance,
-      (SELECT coalesce(sum(amount),0)::bigint FROM payments) AS gross,
-      (SELECT coalesce(sum(amount),0)::bigint FROM refunds
+      (SELECT coalesce(sum(amount),0) FROM payments) AS gross,
+      (SELECT coalesce(sum(amount),0) FROM refunds
         WHERE status='successful' AND booking_id IS NOT NULL) AS refunded,
       count(*) FILTER (WHERE c.status='published' AND c.starts_at>$1 AND s.booking_id IS NULL
         AND (h.id IS NULL OR h.status<>'active' OR h.expires_at<=$1)) AS available,
@@ -267,8 +258,8 @@ async function overview(pool, time, days) {
   )
   const daily = await pool.query(
     `
-    SELECT ((created_at-$1::bigint)/86400000)::int AS idx, count(*) AS bookings,
-      sum(amount)::bigint AS revenue FROM payments WHERE created_at >= $1
+    SELECT CAST((created_at-$1)/86400000 AS INTEGER) AS idx, count(*) AS bookings,
+      sum(amount) AS revenue FROM payments WHERE created_at >= $1
       GROUP BY idx ORDER BY idx`,
     [start],
   )
@@ -299,16 +290,16 @@ async function report(pool, query) {
       `
     SELECT b.id, b.status, b.created_at AS "createdAt", b.cancelled_at AS "cancelledAt", c.id AS "concertId",
       c.name AS concert, u.name AS customer, u.email, p.provider, p.reference, p.method, p.amount,
-      a.seats, a.checked, r.amount AS "refundAmount", r.status AS "refundStatus"
+      a.seats, coalesce(a.checked,0) AS checked, r.amount AS "refundAmount", r.status AS "refundStatus"
     FROM bookings b JOIN holds h ON h.id=b.hold_id JOIN concerts c ON c.id=b.concert_id
     JOIN users u ON u.id=h.user_id JOIN payments p ON p.booking_id=b.id
-    JOIN LATERAL (
-      SELECT string_agg(bs.seat_id, ', ' ORDER BY bs.seat_id) AS seats, count(ci.seat_id) AS checked
+    LEFT JOIN (
+      SELECT bs.booking_id, group_concat(bs.seat_id, ', ' ORDER BY bs.seat_id) AS seats, count(ci.seat_id) AS checked
       FROM booking_seats bs LEFT JOIN checkins ci ON ci.booking_id=bs.booking_id AND ci.seat_id=bs.seat_id
-      WHERE bs.booking_id=b.id
-    ) a ON true
+      GROUP BY bs.booking_id
+    ) a ON a.booking_id=b.id
     LEFT JOIN refunds r ON r.booking_id=b.id
-    WHERE ($1 = '' OR strpos(lower(concat_ws(' ',b.id,c.name,u.name,u.email,p.reference)),lower($1)) > 0)
+    WHERE ($1 = '' OR instr(soniq_lower(concat_ws(' ',b.id,c.name,u.name,u.email,p.reference)),soniq_lower($1)) > 0)
       AND ($2 = '' OR c.id=$2) AND ($3 = '' OR b.status=$3)
     ORDER BY ${reportSort.get(sort)}, b.id`,
       [search.trim(), concertId, status],
@@ -385,7 +376,7 @@ export function registerAdmin(api, { pool, now, roles }) {
     const result = await pool.query(
       `
       SELECT h.id, c.name AS concert, u.name AS owner, u.email, h.expires_at AS "expiresAt",
-        string_agg(hs.seat_id, ', ' ORDER BY hs.seat_id) AS seats, sum(hs.price)::bigint AS subtotal
+        group_concat(hs.seat_id, ', ' ORDER BY hs.seat_id) AS seats, sum(hs.price) AS subtotal
       FROM holds h JOIN concerts c ON c.id=h.concert_id JOIN users u ON u.id=h.user_id
       JOIN hold_seats hs ON hs.hold_id=h.id WHERE h.status='active' AND h.expires_at>$1
       GROUP BY h.id,c.name,u.id ORDER BY h.expires_at`,
@@ -414,10 +405,10 @@ export function registerAdmin(api, { pool, now, roles }) {
       invalid('Invalid account settings.')
     if (req.user.id === id) locked('You cannot change your own role or suspend your own account.')
     const user = await transaction(pool, async (client) => {
-      // Lock both accounts in the same order so concurrent administrators
+      // Recheck both accounts under the write lock so concurrent administrators
       // cannot revoke one another and leave the site without an administrator.
       const { rows } = await client.query(
-        'SELECT id, role, disabled FROM users WHERE id IN ($1,$2) AND password_hash IS NOT NULL ORDER BY id FOR UPDATE',
+        'SELECT id, role, disabled FROM users WHERE id IN ($1,$2) AND password_hash IS NOT NULL ORDER BY id',
         [id, req.user.id],
       )
       if (!rows.some((row) => row.id === req.user.id && !row.disabled && row.role === 'admin'))

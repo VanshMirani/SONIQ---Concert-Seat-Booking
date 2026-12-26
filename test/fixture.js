@@ -1,39 +1,35 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createApp } from '../server/app.js'
 import { migrate, openDatabase, seed } from '../server/database.js'
 
 export const START = Date.parse('2027-01-01T00:00:00Z')
 
-// Never point an isolated test at DATABASE_URL. Each test creates and owns
-// one randomly named schema, including its own migration ledger and indexes.
+// Each test owns a private SQLite file independent of any configured path.
+// Peers and restarts open fresh connections to the same file.
 export async function testDatabase(t, shutdown) {
-  const url = process.env.TEST_DATABASE_URL
-  if (!url || url === process.env.DATABASE_URL)
-    throw new Error('Use npm test or a separate TEST_DATABASE_URL.')
-  const schema = 'soniq_test_' + randomUUID().replaceAll('-', '')
-  const manager = openDatabase(url, { max: 1 })
+  const directory = mkdtempSync(join(tmpdir(), 'soniq-test-'))
+  const filename = join(directory, 'fixture.sqlite')
   const pools = new Set()
   function connect() {
-    const pool = openDatabase(url, { schema })
+    const pool = openDatabase(filename)
     pools.add(pool)
     return pool
   }
-  let created = false
   t.after(async () => {
     try {
       await shutdown?.()
+    } finally {
       for (const pool of pools) {
         if (!pool.ending) await pool.end()
       }
-      if (created) await manager.query('DROP SCHEMA ' + schema + ' CASCADE')
-    } finally {
-      await manager.end()
+      rmSync(directory, { recursive: true, force: true })
     }
   })
-  await manager.query('CREATE SCHEMA ' + schema)
-  created = true
   const pool = connect()
   await migrate(pool)
   return { pool, connect }

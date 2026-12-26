@@ -1,4 +1,47 @@
-# SONIQ portfolio edition · Verification report
+# SONIQ SQLite candidate verification
+
+This separate local directory is based on [5d18dc7](https://github.com/VanshMirani/SONIQ---Concert-Seat-Booking/commit/5d18dc7cee1eda0364827e1428feaffbf0ccb12d). Its frontend and public assets match that revision. The only change in `server/auth.js` removes three PostgreSQL row lock clauses. SQLite takes the write lock at transaction start. The unfinished Gmail HTTPS changes are outside this candidate.
+
+## Targeted SQLite checks
+
+Ten checks passed with Node 24.19.0 and temporary databases. The authentication and favourites module's 19 SQL statements also compiled with SQLite `EXPLAIN` without executing them.
+
+| Coverage | Passed |
+| --- | --- |
+| [SQLite adapter](../test/sqlite.test.js) with existing file protection, deferred constraints, competing claims, typed admin data, edit versions, artwork persistence, ticketing, reporting, admission, refund history and mocked order reconciliation | 5 |
+| [SQLite migrations and legacy import](../test/migration.test.js) with seeding, paid ticket links, disabled demo identities and rollback | 3 |
+| [Local recovery configuration](../test/local-recovery.test.js) with development-only and path guards | 2 |
+
+The database handler checks use synthetic rows and call the handlers directly. They do not exercise HTTP authentication, actual signups, provider delivery or a deployed instance. No full-suite, build or browser rerun is claimed for this candidate.
+
+To reproduce only these checks in a clean environment with dependencies available, run
+
+```sh
+node --test --test-name-pattern='^SQLite |^local recovery rejects (invalid SQLite paths|hosting, production)' test/sqlite.test.js test/migration.test.js test/local-recovery.test.js
+```
+
+## Candidate file inventory
+
+The source snapshot contains 108 original paths. This directory contains all 108 plus one new test file. Of the original paths, 77 are unchanged and 31 have SQLite-specific changes, including the blank replacement settings template. ESLint passed on the 23 added or changed JavaScript files. The project manifests agree, with the PostgreSQL driver and its 13 exclusive dependencies removed from the lockfile.
+
+| Paths relative to the candidate root | Change |
+| --- | --- |
+| `server/database.js`, `server/schema.sql`, `server/commerce.sql` | Node SQLite adapter, strict tables, foreign keys, WAL, transaction queue, checksummed migrations, version counter and refund history triggers |
+| `server/index.js`, `server/app.js`, `server/auth.js` | SQLite startup, busy/locked responses and transaction-level locking for authentication queries |
+| `server/catalog.js`, `server/seed.js`, `server/admin.js` | Section generation, ordered JSON, typed flags and artwork, event versions, aggregation and Unicode report search |
+| `server/box-office.js`, `server/payments.js`, `server/tickets.js` | Conditional seat updates, expiry, ticket generation, order reconciliation, refunds and check-in queries |
+| `server/manage-db.js`, `server/import-sqlite.js`, `scripts/local-recovery.js` | Database error comment, read-only legacy import into an empty SQLite target and local database checks |
+| `package.json`, `package-lock.json`, `.env.example` | Remove the PostgreSQL driver, isolate test commands from private environment files, provide blank configuration names |
+| `scripts/test-db.js`, `scripts/browser-fixture.js`, `scripts/admin-browser.js`, `scripts/customer-browser.js` | Temporary file isolation and browser fixture documentation. The last two changes are comments only. |
+| `test/fixture.js`, `test/booking.test.js`, `test/commerce.test.js`, `test/local-recovery.test.js`, `test/migration.test.js` | SQLite fixtures, constraint assertions, fault injection, path guards and migration queries |
+| `test/sqlite.test.js` | Five new database checks with disposable data |
+| `README.md`, `docs/database.md`, `docs/payments.md`, `docs/verification.md` | Updated operating instructions and separation of current results from historical evidence |
+
+The source checkout retains its PostgreSQL files and incomplete email work. This directory contains no live environment file, database, Git metadata or email transport under development. When publishing is authorized, place the contents at the root of a separate branch based on the source revision. Never stage the parent directory wholesale.
+
+## Historical PostgreSQL verification
+
+The following results, screenshots and recording predate the SQLite change.
 
 **Scope** — The portfolio branch is a locally verified release candidate for demonstrations. Its public [Render site](https://soniq-concerts.onrender.com/) and [health endpoint](https://soniq-concerts.onrender.com/api/health) still belong to the original assessment release. The home page, health endpoint and public concert listing returned HTTP 200 at the last read-only check. A previous cold start produced a temporary 502. No remote database or hosted checkout was used to obtain the results below.
 
@@ -24,9 +67,9 @@ The recipient confirmed receipt of a password reset email through Gmail SMTP in 
 
 ## Tests and reproducibility
 
-### Current checks
+### Previous PostgreSQL checks
 
-The suite now contains **68 Node tests**. All **10 database-free tests passed**. Five new tests cover safe handling of invalid connection URLs, inbox permissions and ownership, application initialization errors, HTTP port conflicts and Vite startup failures. The tests simulate listener errors and verify that a retry can start and close cleanly.
+The PostgreSQL suite contained **68 Node tests**. All **10 database-free tests passed**. Five new tests cover safe handling of invalid connection URLs, inbox permissions and ownership, application initialization errors, HTTP port conflicts and Vite startup failures. The tests simulate listener errors and verify that a retry can start and close cleanly.
 
 The full rerun stopped before the first test because the operating system denied PostgreSQL shared memory allocation. It also denied a separate Unix socket bind check. Rerun the complete suite and browser workflows in an environment that permits private PostgreSQL clusters and local sockets.
 
@@ -50,7 +93,7 @@ No Node tests failed, were skipped or were cancelled. The seat race issued 20 si
 
 ### Browser and build checks
 
-The four Chrome workflows run separately from the Node suite. Run `npm run test:browser` for the production bundle and private PostgreSQL fixtures.
+The four Chrome workflows run separately from the Node suite. The candidate now uses temporary SQLite files for these fixtures.
 
 - [Customer](../scripts/customer-browser.js) uses independent cookie jars, holds both submissions until both customers are ready, then forwards real HTTP requests. It checks one 201 and one 409, the original checkout expiry, simulated failure and retry, refreshed ticket history, cancellation and resale.
 - [Administration](../scripts/admin-browser.js) exercises chart controls, creates and publishes an event, confirms its guest listing, restarts the app, compares the uploaded poster byte for byte and checks eight administrative views at 360 px.
@@ -63,7 +106,7 @@ The four Chrome workflows run separately from the Node suite. Run `npm run test:
 
 The Vite string proxy rewrote the host and caused valid development signups to fail the origin check. It now preserves the host while cross-site writes remain blocked. Tests also wait for navigation before filling fields shared by different pages and scope booking references to the history list. Staff promotion revokes existing sessions and reset links. The pending-payment state survives refresh and prevents opening another order while the first attempt is unresolved. The scanner test supplies continuous video frames from a real issued QR instead of relying on a single frame.
 
-## Changed files and release boundary
+## Previous portfolio release boundary
 
 | Group | Files |
 | --- | --- |

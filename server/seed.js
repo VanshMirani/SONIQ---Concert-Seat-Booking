@@ -1,3 +1,5 @@
+import { insertSection } from './catalog.js'
+
 const concerts = [
   [
     'neon-nights',
@@ -108,12 +110,7 @@ export async function seedConcerts(client) {
     if (!result.rowCount) continue
     inserted++
     for (const [rows, category, price] of sections) {
-      await client.query(
-        `INSERT INTO seats (concert_id,id,row,number,category,price)
-         SELECT $1, r || n::text, r, n, $3, $4
-         FROM unnest($2::text[]) AS r CROSS JOIN generate_series(1,12) AS n`,
-        [id, [...rows], category, price],
-      )
+      await insertSection(client, id, [...rows], 12, category, price)
     }
   }
   return inserted

@@ -7,19 +7,15 @@ import { testDatabase, START } from '../test/fixture.js'
 import { createApp } from '../server/app.js'
 import { seed, migrate } from '../server/database.js'
 
-// Serve the production bundle against a disposable, isolated PostgreSQL schema.
+// Serve the production bundle against a disposable SQLite file.
 // No configured gateway, mail service or external user account is used.
 export async function browserFixture({ gateway = null, sendReset = null } = {}) {
   const began = Date.now()
   const now = () => START + Date.now() - began
   const cleanup = []
-  const database = await testDatabase({
-    after(fn) {
-      cleanup.push(fn)
-    },
-  })
-  let pool = database.pool
-  let server,
+  let database,
+    pool,
+    server,
     app,
     port = 0,
     browser
@@ -48,11 +44,19 @@ export async function browserFixture({ gateway = null, sendReset = null } = {}) 
     await start()
   }
   async function close() {
-    await browser?.close()
-    await stop()
-    for (const fn of cleanup) await fn()
+    try {
+      await browser?.close()
+    } finally {
+      try {
+        await stop()
+      } finally {
+        for (const fn of cleanup) await fn()
+      }
+    }
   }
   try {
+    database = await testDatabase({ after: (fn) => cleanup.push(fn) })
+    pool = database.pool
     await seed(pool)
     await start()
     const origin = 'http://127.0.0.1:' + port

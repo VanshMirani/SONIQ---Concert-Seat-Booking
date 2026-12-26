@@ -15,7 +15,7 @@ export async function startServer({ openInbox, createFrontend } = {}) {
   if (process.env.APP_ORIGIN && !origin) throw new Error('Set APP_ORIGIN to a valid site origin.')
   if (secure && !origin?.startsWith('https://')) throw new Error('Set APP_ORIGIN to the public HTTPS origin.')
   if (secure && openInbox) throw new Error('Local recovery is unavailable on hosted or production servers.')
-  const pool = openDatabase(process.env.DATABASE_URL)
+  const pool = openDatabase()
   const port = Number(process.env.PORT || 3001)
   const host = hosted ? '0.0.0.0' : '127.0.0.1'
   async function initApp(inbox) {

@@ -1,4 +1,4 @@
-// Real Chromium, production assets and a private PostgreSQL schema. Every
+// Real Chromium, production assets and a private SQLite file. Every
 // customer and payment here is disposable. No email or gateway is configured.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

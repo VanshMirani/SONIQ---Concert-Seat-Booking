@@ -5,26 +5,20 @@ import { once } from 'node:events'
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { createConnection, createServer } from 'node:net'
 import { join } from 'node:path'
+import { defaultPath, sqlitePath } from '../server/database.js'
 import { createInterface } from 'node:readline/promises'
 
 const origin = 'http://127.0.0.1:5173'
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
 export function checkLocalRecovery(env) {
-  // A thrown URL constructor error includes its original input, which can contain credentials.
-  const url = URL.parse(env.DATABASE_URL)
-  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol))
-    throw new Error('Set DATABASE_URL to the local SONIQ database.')
-  const host = url.searchParams.get('host') || url.hostname
+  sqlitePath(env.SQLITE_PATH || defaultPath)
   if (
     env.RENDER ||
     (env.NODE_ENV && env.NODE_ENV !== 'development') ||
     env.SMTP_URL ||
     env.MAIL_FROM ||
-    (env.APP_ORIGIN && env.APP_ORIGIN !== origin) ||
-    (!host.startsWith('/') && !['localhost', '127.0.0.1', '[::1]'].includes(host)) ||
-    url.searchParams.getAll('host').length > 1 ||
-    url.searchParams.has('hostaddr')
+    (env.APP_ORIGIN && env.APP_ORIGIN !== origin)
   )
     throw new Error(
       'Local recovery requires development mode, a local database, the local Vite origin and no SMTP configuration.',
@@ -42,12 +36,9 @@ function socketPath(workspace) {
 }
 
 export async function startInbox(pool, { workspace = process.cwd(), now = Date.now } = {}) {
-  const {
-    rows: [{ local }],
-  } = await pool.query(
-    "SELECT inet_server_addr() IS NULL OR inet_server_addr() IN ('127.0.0.1'::inet,'::1'::inet) AS local",
-  )
-  if (!local) throw new Error('Local recovery refuses a remote database.')
+  const { rows } = await pool.query('PRAGMA database_list')
+  if (!rows.some((row) => row.name === 'main' && (row.file || ':memory:') === pool.filename))
+    throw new Error('Local recovery requires the selected local SQLite database.')
   const messages = new Map()
   function discard(email) {
     clearTimeout(messages.get(email)?.timer)

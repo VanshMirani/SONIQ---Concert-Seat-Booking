@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { transaction } from './database.js'
 
@@ -24,6 +25,8 @@ function snapshot(path, now) {
     ) {
       throw new Error('Legacy SQLite integrity check failed.')
     }
+    if (db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='password_hash'").get())
+      throw new Error('Use a complete backup for upgraded accounts. Only legacy demo snapshots can be imported.')
     const result = {}
     for (const [table, fields] of Object.entries(columns)) {
       result[table] = db.prepare('SELECT ' + fields.split(' ').join(',') + ' FROM ' + table).all()
@@ -42,6 +45,7 @@ function snapshot(path, now) {
       if (hold.status === 'active') hold.status = hold.expires_at <= now ? 'expired' : 'cancelled'
     }
     for (const seat of result.seats) seat.hold_id = null
+    for (const ticket of result.booking_seats) ticket.ticket_code = randomUUID()
     for (const payment of result.payments) payment.reference = 'SIM-' + payment.booking_id
     return result
   } finally {
@@ -54,7 +58,6 @@ export async function importSqlite(pool, path, now = Date.now()) {
   const data = snapshot(path, now)
   return transaction(pool, async (client) => {
     const tables = [...Object.keys(columns), 'artwork']
-    await client.query('LOCK TABLE ' + tables.join(',') + ' IN EXCLUSIVE MODE')
     const occupied = await client.query(
       'SELECT ' + tables.map((table) => 'EXISTS (SELECT 1 FROM ' + table + ')').join(' OR ') + ' AS occupied',
     )
@@ -63,14 +66,11 @@ export async function importSqlite(pool, path, now = Date.now()) {
     for (const [table, rows] of Object.entries(data)) {
       counts[table] = rows.length
       if (!rows.length) continue
-      // Both identifiers and column names come from the fixed mapping above.
-      // Use recordset batches so a large show needs few database round trips.
-      const names = Object.keys(rows[0]).join(',')
-      const insert = `INSERT INTO ${table} (${names})
-        SELECT ${names} FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`
-      for (let index = 0; index < rows.length; index += 500) {
-        await client.query(insert, [JSON.stringify(rows.slice(index, index + 500))])
-      }
+      // Fields come exclusively from the legacy allowlist and computed values above.
+      const names = Object.keys(rows[0])
+      const params = names.map((_, i) => '$' + (i + 1)).join(',')
+      const insert = `INSERT INTO ${table} (${names.join(',')}) VALUES (${params})`
+      for (const row of rows) await client.query(insert, names.map((name) => row[name]))
     }
     const {
       rows: [check],
@@ -98,9 +98,6 @@ export async function importSqlite(pool, path, now = Date.now()) {
         WHERE q.price IS DISTINCT FROM bs.price
       ) AS inconsistent`)
     if (check.inconsistent) throw new Error('Legacy booking or payment consistency check failed.')
-    if (counts.users) {
-      await client.query("SELECT setval(pg_get_serial_sequence('users','id'), max(id)) FROM users")
-    }
     return counts
   })
 }

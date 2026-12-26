@@ -45,7 +45,7 @@ function legacySnapshot(t, amount = 10500) {
   return path
 }
 
-test('PostgreSQL migrations and seeds rerun without overwriting published or unpublished inventory', async (t) => {
+test('SQLite migrations and seeds rerun without overwriting published or unpublished inventory', async (t) => {
   const { pool, connect } = await testDatabase(t)
   assert.equal(await seed(pool), 6)
   const id = 'neon-nights'
@@ -61,7 +61,7 @@ test('PostgreSQL migrations and seeds rerun without overwriting published or unp
   const concert = await getConcert(next, START, id, true)
   assert.equal(concert.totalSeats, 119)
   assert.equal(concert.startingPrice, 11111)
-  assert.equal((await next.query('SELECT count(*) FROM users')).rows[0].count, 0)
+  assert.equal((await next.query('SELECT count(*) AS count FROM users')).rows[0].count, 0)
 })
 
 test('SQLite import preserves paid tickets across connections, disables old identities and releases only unpaid seats', async (t) => {
@@ -86,7 +86,7 @@ test('SQLite import preserves paid tickets across connections, disables old iden
   assert.equal(ticket.email, 'test@example.org')
   assert.equal(ticket.disabled, true)
   assert.equal(ticket.password_hash, null)
-  assert.equal((await next.query('SELECT count(*) FROM sessions')).rows[0].count, 0)
+  assert.equal((await next.query('SELECT count(*) AS count FROM sessions')).rows[0].count, 0)
   const { rows } = await next.query('SELECT status FROM holds ORDER BY id')
   assert.deepEqual(
     rows.map((r) => r.status),
@@ -102,7 +102,7 @@ test('SQLite import preserves paid tickets across connections, disables old iden
   )
   assert.equal(created.rows[0].id, 16)
   await assert.rejects(importSqlite(next, path), /requires an empty/)
-  assert.equal((await next.query('SELECT count(*) FROM bookings')).rows[0].count, 1)
+  assert.equal((await next.query('SELECT count(*) AS count FROM bookings')).rows[0].count, 1)
   const db = new DatabaseSync(path, { readOnly: true })
   try {
     assert.equal(db.prepare("SELECT count(*) AS n FROM holds WHERE status='active'").get().n, 2)
@@ -115,7 +115,7 @@ test('SQLite import rolls back the entire snapshot on an inconsistent payment', 
   const { pool } = await testDatabase(t)
   await assert.rejects(importSqlite(pool, legacySnapshot(t, 1)), /consistency check failed/)
   for (const table of ['users', 'concerts', 'bookings', 'seats', 'payments']) {
-    assert.equal((await pool.query('SELECT count(*) FROM ' + table)).rows[0].count, 0)
+    assert.equal((await pool.query('SELECT count(*) AS count FROM ' + table)).rows[0].count, 0)
   }
   assert.equal((await importSqlite(pool, legacySnapshot(t))).bookings, 1)
 })

@@ -12,6 +12,17 @@ const eventFields = `
   c.featured, c.trending, c.status, c.cancellation_hours AS "cancellationHours",
   c.refund_percent AS "refundPercent"`
 
+// Insert one complete section inside the caller's event transaction.
+export async function insertSection(client, concertId, labels, columns, category, price) {
+  const numbers = Array.from({ length: columns }, (_, i) => i + 1)
+  await client.query(
+    `INSERT INTO seats (concert_id,id,row,number,category,price)
+     SELECT $1, r.value || n.value, r.value, n.value, $4, $5
+     FROM json_each($2) AS r CROSS JOIN json_each($3) AS n`,
+    [concertId, JSON.stringify(labels), JSON.stringify(numbers), category, price],
+  )
+}
+
 function summarize(event, tiers) {
   const totalSeats = tiers.reduce((n, tier) => n + tier.capacity, 0)
   const availableSeats = tiers.reduce((n, tier) => n + tier.availableSeats, 0)
@@ -34,7 +45,7 @@ export async function listConcerts(db, now, id = null, includeHidden = false) {
      FROM concerts c
      JOIN seats s ON s.concert_id = c.id
      LEFT JOIN holds h ON h.id = s.hold_id AND h.status = 'active' AND h.expires_at > $1
-     WHERE ($2::text IS NULL OR c.id = $2) AND ($3::boolean OR c.status = 'published')
+     WHERE ($2 IS NULL OR c.id = $2) AND ($3 OR c.status = 'published')
      GROUP BY c.id, s.category, s.price
      ORDER BY c.starts_at, c.id, min(s.row)`,
     [now, id, includeHidden],
@@ -57,10 +68,10 @@ export async function getConcert(db, now, id, includeHidden = false) {
 }
 
 export async function seatMap(db, now, id, userId = null) {
-  // Fetch the labels, live flags and metadata in a single PostgreSQL snapshot.
+  // Fetch the labels, live flags and metadata in a single SQLite snapshot.
   // No second query can observe a different inventory while the map is being built.
   const { rows } = await db.query(
-    `SELECT ${eventFields}, json_agg(json_build_object(
+    `SELECT ${eventFields}, json_group_array(json_object(
         'id', s.id, 'row', s.row, 'number', s.number, 'category', s.category, 'price', s.price,
         'status', CASE WHEN s.booking_id IS NOT NULL THEN 'booked'
                        WHEN h.user_id = $1 THEN 'mine'
@@ -74,7 +85,8 @@ export async function seatMap(db, now, id, userId = null) {
      WHERE c.id = $3 AND c.status = 'published' GROUP BY c.id`,
     [userId, now, id],
   )
-  const { seats, ...event } = requireConcert(rows[0])
+  const { seats: encodedSeats, ...event } = requireConcert(rows[0])
+  const seats = JSON.parse(encodedSeats)
   const tiers = new Map()
   for (const { category, price, status } of seats) {
     const key = category + ':' + price

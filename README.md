@@ -4,13 +4,13 @@
 
 [Watch the 76-second walkthrough](docs/SONIQ_Project_Demo.mp4) · [Original live demo](https://soniq-concerts.onrender.com/) · [Live API health](https://soniq-concerts.onrender.com/api/health) · [API reference](docs/api.md) · [Database guide](docs/database.md) · [Payments and refunds](docs/payments.md) · [Verification report](docs/verification.md)
 
-> This branch contains the PostgreSQL portfolio edition. The public Render URL still serves the original SQLite assessment version. The walkthrough shows the local upgrade with fictional accounts, simulated payments and a test camera feed. No live payment mode is supported.
+> This local SQLite interview candidate is based on the [upgraded portfolio code](https://github.com/VanshMirani/SONIQ---Concert-Seat-Booking/commit/5d18dc7cee1eda0364827e1428feaffbf0ccb12d). The original Render demo uses an older schema. The walkthrough shows the local upgrade with fictional accounts, simulated payments and a test camera feed. No live payment mode is supported.
 
 ![SONIQ homepage featuring Neon Nights](docs/screenshots/homepage.jpg)
 
 ## The problem
 
-Two fans can see the same seat as available. One might refresh checkout, lose a connection or finish paying after the hold expires. A promoter may need to cancel the show, and a copied ticket can reach two entrances at once. SONIQ coordinates those decisions in PostgreSQL so the browser can safely retry. Prices use integer paise and dates are displayed in Indian Standard Time.
+Two fans can see the same seat as available. One might refresh checkout, lose a connection or finish paying after the hold expires. A promoter may need to cancel the show, and a copied ticket can reach two entrances at once. SONIQ coordinates those decisions in SQLite so the browser can safely retry. Prices use integer paise and dates are displayed in Indian Standard Time.
 
 | Experience | What to try |
 | --- | --- |
@@ -45,20 +45,14 @@ Two fans can see the same seat as available. One might refresh checkout, lose a 
 
 ## Run locally
 
-Use Node.js **24.7+** with npm and a running PostgreSQL **14+** instance. The verified environment used Node 24.19.0 and PostgreSQL 15.19. No hosted account, payment key, SMTP server or Docker is necessary to try the simulated booking flow.
+Use Node.js **24.19.0** and npm. The database uses the built-in `node:sqlite` module. From the candidate directory with the project dependencies available, start a fresh demo with these commands.
 
 ```sh
-git clone --branch portfolio/soniq-postgres --single-branch https://github.com/VanshMirani/SONIQ---Concert-Seat-Booking.git
-cd SONIQ---Concert-Seat-Booking
-npm ci
-createdb soniq
-export DATABASE_URL=postgresql://localhost:5432/soniq
-npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-These commands assume a local PostgreSQL service that accepts your current OS user. Skip `createdb` for an existing database and use the appropriate connection URL. To retain settings privately across shells, copy [`.env.example`](.env.example) to `.env` and set the values there. Never commit `.env`.
+The seed command applies both migrations and supplies six shows. No external database, default login, mail account or payment provider is required. For a standalone checkout with no dependencies, the normal install step is `npm ci`. The database defaults to `data/soniq-demo.sqlite`. Never use an existing legacy database as this path. For an authorized legacy copy, see [import instructions](docs/database.md#import-a-previous-sqlite-installation) before seeding. Keep private settings outside version control.
 
 Open [the web app](http://127.0.0.1:5173/) or [the API health check](http://127.0.0.1:3001/api/health). Vite proxies `/api` to Express. To run the built client and API on one local port, stop the dev server, run `npm run build` followed by `npm start` and open [port 3001](http://127.0.0.1:3001/).
 
@@ -71,7 +65,7 @@ Open [the web app](http://127.0.0.1:5173/) or [the API health check](http://127.
 
 ### Test password recovery on a private Mac
 
-With your local PostgreSQL `DATABASE_URL` set, start the app with `npm run dev:recovery` in place of `npm run dev`. This is an explicit local-only delivery option. Keep SMTP settings empty. Use a private development database with test accounts.
+With a private SQLite test file, start the app with `npm run dev:recovery` in place of `npm run dev`. This is an explicit local-only delivery option. Keep SMTP settings empty. Use a private development database with test accounts.
 
 1. Open [Forgot password](http://127.0.0.1:5173/forgot-password) and submit a registered test account’s email. Both known and unknown addresses show the same message.
 2. From a second private terminal in the same checkout, run `npm run recovery:link`. Enter the same email at the prompt. Open the displayed link privately. Do not share or record it.
@@ -83,9 +77,7 @@ Only the local OS account running the app can access this inbox. It can retrieve
 
 | Environment name | Use |
 | --- | --- |
-| `DATABASE_URL` | Required private PostgreSQL URL. Remote connections verify TLS certificates. |
-| `DATABASE_CA_CERT` | Optional private CA chain in PEM format. |
-| `TEST_DATABASE_URL` | Optional dedicated disposable test database, separate from the application. |
+| `SQLITE_PATH` | Optional local filename ending in `.sqlite`. Keep it in a private writable directory outside `public` and `dist`. |
 | `PORT` | Express port, default 3001. Render supplies its own port. |
 | `APP_ORIGIN` | Required HTTPS site origin in production. Leave blank for ordinary local development, or use the exact local browser origin for local email recovery. |
 | `SMTP_URL`, `MAIL_FROM` | SMTP transport and verified sender for password recovery. Outside local test mode, missing mail or origin settings return an explicit 503. |
@@ -94,7 +86,7 @@ Only the local OS account running the app can access this inbox. It can retrieve
 
 ## Architecture
 
-React 19, React Router, Vite, modern CSS, Framer Motion, Lucide and Three.js power the client. Express 5 runs the REST API and serves the built site. Node’s Argon2id implementation, HttpOnly cookies, Helmet, request validation and rate limiting protect the account flows. The server uses `pg`, the Razorpay Node SDK and Nodemailer. QR rendering uses `qrcode.react` and the scanner lazy-loads `jsQR`.
+React 19, React Router, Vite, modern CSS, Framer Motion, Lucide and Three.js power the client. Express 5 runs the REST API and serves the built site. Node’s Argon2id implementation, HttpOnly cookies, Helmet, request validation and rate limiting protect the account flows. The server uses `node:sqlite`, the Razorpay Node SDK and Nodemailer. QR rendering uses `qrcode.react` and the scanner lazy-loads `jsQR`.
 
 ```mermaid
 flowchart LR
@@ -104,7 +96,7 @@ flowchart LR
   A --> S[Sessions and roles]
   A --> B[Reservations and tickets]
   A --> O[Event management and reports]
-  S --> DB[(PostgreSQL)]
+  S --> DB[(SQLite)]
   B --> DB
   O --> DB
   S -. Reset email .-> Mail[SMTP]
@@ -144,8 +136,8 @@ The [migration guide](docs/database.md) explains foreign keys, immutable quote r
 
 ### Booking, payment and entry
 
-1. **Reserve together.** The server checks the event, clears stale holds, locks the requested seats in a stable order and checks every assignment. A conflict rolls back the group and returns HTTP 409. A hold expires five minutes after acceptance or at showtime, whichever comes first. Refreshing does not extend it.
-2. **Price on the server.** The hold fixes individual seat prices and the server adds a 5% fee. PostgreSQL serializes competing writers, a conditional update checks inventory ownership and a partial unique index permits only one unreleased ticket per concert seat.
+1. **Reserve together.** The server starts a write transaction, checks the event, clears stale holds and verifies every seat assignment. A conflict rolls back the group and returns HTTP 409. A hold expires five minutes after acceptance or at showtime, whichever comes first. Refreshing does not extend it.
+2. **Price on the server.** The hold fixes individual seat prices and the server adds a 5% fee. SQLite serializes competing writers. A conditional update checks inventory ownership and a partial unique index permits only one unreleased ticket per concert seat.
 3. **Verify payment.** A simulation succeeds in one transaction. In provider mode, the server creates a Test Mode order, verifies the signed Checkout response or raw webhook and fetches the payment. It checks currency, order, amount and capture status. Pending attempts block new orders. Idempotency keys, unique references and the one-booking-per-hold constraint protect retries.
 4. **Recover interruptions.** Reconciliation can confirm a valid paid hold after the browser closes. A captured payment that cannot receive seats creates a durable full refund request. Failed or ambiguous refunds remain visible for staff review. See [provider setup, webhooks and failure cases](docs/payments.md).
 5. **Cancel safely.** The customer sees the refundable and retained amounts before confirming. The server checks the configured deadline, percentage and check-ins. Cancellation invalidates tickets, retains history and releases eligible inventory in a transaction. Cancelling an event also ends open reservations and requests full refunds for affected confirmed bookings.
@@ -167,9 +159,7 @@ npm run test:browser
 git diff --check
 ```
 
-`npm test` starts a private PostgreSQL cluster on a Unix socket using `initdb` and `pg_ctl` unless `TEST_DATABASE_URL` is set. Run it without root privileges. Each database test uses an isolated schema. The browser suite builds production assets, launches installed Google Chrome through Playwright and serves Express on a loopback port. Browser fixtures use a January 2027 test clock, disposable accounts and isolated data. They never use configured mail or payment services.
-
-The current suite contains **68 Node tests**. All 10 database-free checks passed, including five new checks for recovery configuration and startup cleanup. The full rerun is pending because PostgreSQL could not allocate shared memory in the test environment. See the [verification report](docs/verification.md) for details.
+The test runner uses temporary SQLite files isolated from the configured demo. The browser suite uses the same fixtures, existing Chrome and a loopback server. For just the SQLite adaptation, see the [verification record](docs/verification.md). Ten targeted checks passed. The historical results below belong to the PostgreSQL version.
 
 | Check | Previously recorded local results |
 | --- | --- |
@@ -185,16 +175,17 @@ Run `npm run screenshots` to regenerate the gallery. With an H.264-capable FFmpe
 
 ## Deployment and limitations
 
-1. Preserve the previous service and capture an authorized consistent backup **before** replacing an ephemeral instance. For legacy data use `npm run db:import -- /path/to/backup.sqlite` against an empty PostgreSQL database before seeding. Imported identities remain disabled pending independent verification. Paid history is retained. Browser-only preferences and old sessions cannot be imported.
-2. Prepare a separate, durable managed PostgreSQL database with TLS, backups and a tested restore procedure. Use a compatible direct or session-pooled endpoint. Poster uploads are database-backed. No writable application disk is required.
-3. Configure the private environment, use Node 24.19.0 and set the Render build command to `npm ci --include=dev && npm run build`. Start with `npm start` and check `/api/health`. Startup applies outstanding migrations. Run isolated tests in CI separately. The old SQLite build command is unsuitable for this branch.
-4. Verify deep links, customer and staff sessions, uploaded posters after restart, password delivery and actual Test Mode callbacks on an approved staging deployment before switching public traffic. Keep the old release available for rollback and reconcile writes before cutover.
+1. Keep the existing service intact. Use a separate host for a fresh demonstration unless a consistent backup, import and final reconciliation have been approved. SQLite files on [Render Free](https://render.com/docs/free) disappear on restart, redeploy or spin-down. Use a single instance with durable local storage for accounts or bookings that need to survive.
+2. Publish only the candidate contents at the root of a dedicated branch after review. Set `NODE_VERSION=24.19.0`, `NODE_ENV=production` and `APP_ORIGIN` to the exact public HTTPS origin. Use `SQLITE_PATH` for the private file on the mounted storage if applicable. Render supplies `PORT` and `RENDER`.
+3. Build with `npm ci --include=dev && npm run build`. For an intentionally fresh sample demo, start with `npm run db:seed && npm start`. For a reconciled import, use `npm start` without seeding. Set the health path to `/api/health`.
+4. The simulator works with the three payment variables unset. SMTP recovery is unchanged. [Render Free blocks SMTP](https://render.com/docs/outbound-connections), so omit mail settings there and expect HTTP 503 on password recovery. Never use the local recovery inbox on a hosted server.
+5. Verify the selected revision, catalog and scoped account access on an approved deployment. Admin and validator roles still need a verified owner and access to the role command on the same database. A host without a shell or other authorized command runner cannot perform the usual initial staff setup.
 
-**Current limits.** The public site has not been migrated. Hosted Razorpay Test Mode, email delivery from Render, managed database recovery and physical camera behaviour remain unverified. The app validates email format but does not prove mailbox ownership at signup. Staff must verify identity before granting access. Shows in the seed data have fixed 2027 dates. The seat map models up to 26 rows of 24 seats. Polling can be briefly stale. Rate limits are per process and background jobs run only while the web process is awake. For larger deployments, add shared rate limiting, dedicated workers, earlier admission windows, mailbox verification, provider monitoring and tested disaster recovery.
+**Current limits.** The public site has not been migrated. Hosted Razorpay Test Mode, email delivery from Render, durable SQLite restoration and physical camera behaviour remain unverified. The app validates email format but does not prove mailbox ownership at signup. Staff must verify identity before granting access. Shows in the seed data have fixed 2027 dates. The seat map models up to 26 rows of 24 seats. Polling can be briefly stale. Rate limits are per process and background jobs run only while the web process is awake. For larger deployments, add shared rate limiting, dedicated workers, earlier admission windows, mailbox verification, provider monitoring and tested disaster recovery.
 
 ## Design note for 50,000 seats and 500,000 visitors in ten minutes
 
-This **proposed architecture** extends the implemented Express and PostgreSQL application. The current release uses database holds and polling. It does not include a distributed waiting room, Redis or streaming infrastructure. The expected average is about 833 arrivals per second, with a much larger surge likely when sales open.
+This **proposed architecture** would move the single-instance SQLite demo to PostgreSQL for multi-instance sales. The current release uses database holds and polling. It does not include a distributed waiting room, Redis or streaming infrastructure. The expected average is about 833 arrivals per second, with a much larger surge likely when sales open.
 
 - **CDN and capacity.** Serve immutable artwork, scripts and venue geometry from a CDN. Place stateless API instances behind a health-aware load balancer across availability zones. Pre-scale before the sale and adjust capacity using request latency and queue depth. Keep database connections in bounded pools.
 - **Admission control.** Put a virtual waiting room ahead of the seat map. Issue signed, short-lived admission tokens in queue order. Pace entry against measured checkout capacity, rate-limit by account and IP, and add retry jitter so a surge of refreshes cannot overwhelm inventory.

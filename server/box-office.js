@@ -15,23 +15,19 @@ function quote(seats) {
   return { seats, subtotal, fee, total: subtotal + fee }
 }
 
-// Every mutation locks concert, then holds, then the inventory. Admin edits
-// lock the same concert FOR UPDATE. Independent groups can still sell in parallel.
+// BEGIN IMMEDIATE serializes inventory changes. Both updates share the same
+// transaction so no competing reservation can claim a partially released group.
 async function releaseExpired(client, now, concertId = null) {
-  await client.query(
-    `
-    WITH stale AS (
-      SELECT id FROM holds WHERE status='active' AND expires_at <= $1
-        AND ($2::text IS NULL OR concert_id=$2)
-      ORDER BY id FOR UPDATE
-    ), expired AS (
-      UPDATE holds SET status='expired' FROM stale
-      WHERE holds.id=stale.id RETURNING holds.id
-    )
-    UPDATE seats SET hold_id=NULL FROM expired WHERE hold_id=expired.id AND booking_id IS NULL
-  `,
+  const { rows: expired } = await client.query(
+    `UPDATE holds SET status='expired' WHERE status='active' AND expires_at <= $1
+      AND ($2 IS NULL OR concert_id=$2) RETURNING id`,
     [now, concertId],
   )
+  if (expired.length)
+    await client.query(
+      'UPDATE seats SET hold_id=NULL WHERE booking_id IS NULL AND hold_id IN (SELECT value FROM json_each($1))',
+      [JSON.stringify(expired.map((hold) => hold.id))],
+    )
 }
 
 async function lockHold(client, id, user, now) {
@@ -40,7 +36,7 @@ async function lockHold(client, id, user, now) {
     rows: [event],
   } = await client.query(
     `SELECT c.status FROM concerts c JOIN holds h ON h.concert_id=c.id
-    WHERE h.id=$1 FOR SHARE OF c`,
+    WHERE h.id=$1`,
     [id],
   )
   const {
@@ -48,7 +44,7 @@ async function lockHold(client, id, user, now) {
   } = await client.query(
     `
     SELECT id,status,user_id AS "userId",concert_id AS "concertId",expires_at AS "expiresAt"
-    FROM holds WHERE id=$1 FOR UPDATE`,
+    FROM holds WHERE id=$1`,
     [id],
   )
   if (!hold) throw new ApiError(404, 'HOLD_NOT_FOUND', 'Reservation not found.')
@@ -114,17 +110,16 @@ async function reserve(client, now, user, { concertId, seatIds }) {
   }
   const {
     rows: [concert],
-  } = await client.query("SELECT starts_at FROM concerts WHERE id=$1 AND status='published' FOR SHARE", [
+  } = await client.query("SELECT starts_at FROM concerts WHERE id=$1 AND status='published'", [
     concertId,
   ])
   if (!concert) throw new ApiError(404, 'CONCERT_NOT_FOUND', 'Concert unavailable.')
   await releaseExpired(client, now(), concertId)
-  // Lock all requested rows in one order, even when different clients click
-  // in opposite orders. No partial group can be committed.
+  const requested = JSON.stringify(seatIds)
   const { rows: seats } = await client.query(
-    `SELECT id FROM seats WHERE concert_id=$1 AND id=ANY($2::text[])
-      AND hold_id IS NULL AND booking_id IS NULL ORDER BY id FOR UPDATE`,
-    [concertId, seatIds],
+    `SELECT id FROM seats WHERE concert_id=$1 AND id IN (SELECT value FROM json_each($2))
+      AND hold_id IS NULL AND booking_id IS NULL`,
+    [concertId, requested],
   )
   if (seats.length !== seatIds.length) throw unavailable()
   const start = now()
@@ -136,12 +131,16 @@ async function reserve(client, now, user, { concertId, seatIds }) {
     VALUES ($1,$2,$3,'active',$4,$5)`,
     [id, user.id, concertId, start, expiresAt],
   )
+  const claimed = await client.query(
+    `UPDATE seats SET hold_id=$1 WHERE concert_id=$2 AND id IN (SELECT value FROM json_each($3))
+      AND booking_id IS NULL AND hold_id IS NULL`,
+    [id, concertId, requested],
+  )
+  if (claimed.rowCount !== seatIds.length) throw unavailable()
   const assigned = await client.query(
-    `WITH claimed AS (
-    UPDATE seats SET hold_id=$1 WHERE concert_id=$2 AND id=ANY($3::text[])
-      AND booking_id IS NULL AND hold_id IS NULL RETURNING concert_id,id,price)
-    INSERT INTO hold_seats (hold_id,concert_id,seat_id,price) SELECT $1,concert_id,id,price FROM claimed`,
-    [id, concertId, seatIds],
+    `INSERT INTO hold_seats (hold_id,concert_id,seat_id,price)
+    SELECT hold_id,concert_id,id,price FROM seats WHERE hold_id=$1 AND concert_id=$2`,
+    [id, concertId],
   )
   if (assigned.rowCount !== seatIds.length) throw unavailable()
   return { id, concertId, status: 'active', expiresAt }
@@ -159,7 +158,7 @@ async function pricedSeats(client, hold, now) {
   const { rows: seats } = await client.query(
     `SELECT hs.seat_id,hs.price,s.hold_id,s.booking_id FROM hold_seats hs
     JOIN seats s ON s.concert_id=hs.concert_id AND s.id=hs.seat_id
-    WHERE hs.hold_id=$1 ORDER BY s.id FOR UPDATE OF s`,
+    WHERE hs.hold_id=$1 ORDER BY s.id`,
     [hold.id],
   )
   ensureActive(hold, now)
@@ -209,8 +208,8 @@ async function confirm(client, now, hold, { amount, method, outcome, idempotency
     stamp,
   ])
   const assigned = await client.query(
-    `INSERT INTO booking_seats(booking_id,concert_id,seat_id,price)
-    SELECT $1,concert_id,seat_id,price FROM hold_seats WHERE hold_id=$2 ON CONFLICT DO NOTHING`,
+    `INSERT INTO booking_seats(booking_id,concert_id,seat_id,price,ticket_code)
+    SELECT $1,concert_id,seat_id,price,soniq_ticket() FROM hold_seats WHERE hold_id=$2 ON CONFLICT DO NOTHING`,
     [id, hold.id],
   )
   const sold = await client.query(

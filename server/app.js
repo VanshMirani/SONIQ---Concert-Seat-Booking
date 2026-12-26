@@ -16,7 +16,7 @@ export function createApp({
   origin = null,
   proxy = false,
 } = {}) {
-  if (!pool) throw new Error('A PostgreSQL pool is required.')
+  if (!pool) throw new Error('A SQLite database is required.')
   const app = express()
   if (proxy) app.set('trust proxy', 1)
   app.disable('etag')
@@ -95,7 +95,7 @@ export function createApp({
       return res
         .status(error.status)
         .json({ error: { code: 'BAD_REQUEST', message: 'Please check the request format and size.' } })
-    if (['40001', '40P01', '55P03'].includes(error.code))
+    if (error.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode & 255))
       return res
         .status(409)
         .json({ error: { code: 'BUSY', message: 'Inventory changed. Please try again.' } })
