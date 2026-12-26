@@ -46,6 +46,9 @@ const visible = (locator) => locator.waitFor({ state: 'visible' })
 async function resetPassword(page, account) {
   await page.goto(origin + '/login')
   await page.getByRole('link', { name: 'Forgot password?' }).click()
+  // Both forms contain an email field. Wait for the recovery form to replace login.
+  await page.waitForURL(origin + '/forgot-password')
+  await visible(button(page, 'Send reset link'))
   await page.getByLabel('Email address').fill(account.user.email)
   await button(page, 'Send reset link').click()
   await visible(page.getByText(/If this email is registered/))
